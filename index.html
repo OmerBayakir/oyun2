@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Yılan Oyunu</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <canvas id="confetti-canvas" class="confetti-canvas" aria-hidden="true"></canvas>
+  <main class="app">
+    <header class="top-bar">
+      <h1>Yılan Oyunu <span class="badge-3d">3D</span></h1>
+      <div class="hud">
+        <div class="stat">
+          <span class="stat-label">Puan</span>
+          <span id="score" class="stat-value">0</span>
+        </div>
+        <div class="stat">
+          <span class="stat-label">En Yüksek</span>
+          <span id="high-score" class="stat-value">0</span>
+        </div>
+        <button id="music-toggle" type="button" class="music-btn" aria-pressed="false">
+          Müzik: Açık
+        </button>
+      </div>
+    </header>
+
+    <section class="arena-row" aria-label="Oyun alanı">
+      <div class="board-wrapper">
+        <canvas id="game-canvas" width="580" height="500" aria-label="3 boyutlu yılan oyun tahtası"></canvas>
+
+        <div id="record-toast" class="record-toast hidden" aria-live="polite">
+          Tebrikler! En Yüksek Rekor!
+        </div>
+
+        <div id="overlay" class="overlay">
+          <div class="overlay-card">
+            <h2 id="overlay-title">Hazır mısın?</h2>
+            <p id="overlay-score" class="overlay-score hidden"></p>
+            <p id="overlay-hint" class="overlay-hint">
+              Başlamak için bir ok tuşuna veya Boşluk tuşuna basın.
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <aside id="halay-stage" class="halay-stage" aria-live="polite" aria-label="Halay kutlama alanı">
+        <div class="halay-badge">Mantık sizi a noktasından b noktasına götürebilir ama halay her yere</div>
+        <svg class="halay-svg" viewBox="0 0 220 150" role="img" aria-label="Kenarda halay çeken figürler">
+          <!-- Zemin gölgesi -->
+          <ellipse cx="110" cy="136" rx="88" ry="7" fill="rgba(0, 0, 0, 0.28)" />
+
+          <!-- Halay Grubu (Yöresel Kıyafetli) -->
+          <g class="halay-group">
+            <!-- Figür 1: Fesli, Cepkenli, Kuşaklı ve Şalvarlı -->
+            <g class="dancer dancer-1">
+              <!-- Fes ve püskül -->
+              <path d="M30 37 L46 37 L44 26 L32 26 Z" fill="#b91c1c" />
+              <line x1="38" y1="26" x2="43" y2="33" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" />
+              <!-- Baş -->
+              <circle cx="38" cy="46" r="9" fill="#fde68a" />
+              <!-- Beyaz gömlek ve işlemeli cepken (yelek) -->
+              <path d="M28 58 Q38 54 48 58 L50 86 L26 86 Z" fill="#f8fafc" />
+              <path d="M28 58 L35 58 L35 84 L26 84 Z" fill="#1e3a8a" />
+              <path d="M41 58 L48 58 L50 84 L41 84 Z" fill="#1e3a8a" />
+              <line x1="34" y1="61" x2="34" y2="82" stroke="#fbbf24" stroke-width="1.5" stroke-dasharray="2 2" />
+              <line x1="42" y1="61" x2="42" y2="82" stroke="#fbbf24" stroke-width="1.5" stroke-dasharray="2 2" />
+              <!-- Kuşak -->
+              <rect x="26" y="82" width="24" height="6" rx="2" fill="#dc2626" />
+              <!-- Şalvar -->
+              <path d="M26 88 L50 88 L53 114 L41 114 L38 99 L35 114 L23 114 Z" fill="#1e293b" />
+              <!-- Çarık / Yemeni -->
+              <path d="M25 114 L34 114 L34 125 Q29 127 23 124 Z" fill="#78350f" />
+              <path d="M42 114 L51 114 L53 124 Q47 127 42 125 Z" fill="#78350f" />
+              <!-- Sol kol -->
+              <line x1="28" y1="62" x2="17" y2="76" stroke="#f8fafc" stroke-width="4.5" stroke-linecap="round" />
+            </g>
+
+            <!-- Figür 2: Yazmalı, Bindallı/Fistanlı ve Önlüklü -->
+            <g class="dancer dancer-2">
+              <!-- Oyalı yazma / başlık -->
+              <path d="M74 44 Q84 26 94 44 L96 54 L72 54 Z" fill="#be185d" />
+              <path d="M75 37 Q84 33 93 37" fill="none" stroke="#fde047" stroke-width="2" />
+              <!-- Baş -->
+              <circle cx="84" cy="45" r="8.5" fill="#fed7aa" />
+              <!-- İşlemeli üstlük -->
+              <path d="M74 56 Q84 52 94 56 L96 84 L72 84 Z" fill="#7e22ce" />
+              <path d="M79 56 L84 68 L89 56" fill="none" stroke="#fbbf24" stroke-width="1.8" />
+              <!-- Kuşak -->
+              <rect x="72" y="81" width="24" height="5" rx="2" fill="#f59e0b" />
+              <!-- Etek ve önlük -->
+              <path d="M72 86 L96 86 L102 116 L66 116 Z" fill="#9d174d" />
+              <path d="M77 86 L91 86 L93 114 L75 114 Z" fill="#fef3c7" opacity="0.88" />
+              <line x1="75" y1="108" x2="93" y2="108" stroke="#dc2626" stroke-width="2" />
+              <!-- Yemeni -->
+              <path d="M74 116 L81 116 L81 125 L72 125 Z" fill="#991b1b" />
+              <path d="M87 116 L94 116 L96 125 L87 125 Z" fill="#991b1b" />
+            </g>
+
+            <!-- Figür 3: Poşulu, Zümrüt Cepkenli ve Şalvarlı -->
+            <g class="dancer dancer-3">
+              <!-- Poşu / Başlık -->
+              <path d="M120 39 Q130 27 140 39 L142 45 L118 45 Z" fill="#0f766e" />
+              <line x1="120" y1="39" x2="140" y2="39" stroke="#fde047" stroke-width="2" stroke-dasharray="3 2" />
+              <!-- Baş -->
+              <circle cx="130" cy="46" r="9" fill="#fde68a" />
+              <!-- Gömlek ve zümrüt cepken -->
+              <path d="M120 58 Q130 54 140 58 L142 86 L118 86 Z" fill="#f8fafc" />
+              <path d="M120 58 L127 58 L127 84 L118 84 Z" fill="#065f46" />
+              <path d="M133 58 L140 58 L142 84 L133 84 Z" fill="#065f46" />
+              <line x1="126" y1="61" x2="126" y2="82" stroke="#fbbf24" stroke-width="1.5" stroke-dasharray="2 2" />
+              <line x1="134" y1="61" x2="134" y2="82" stroke="#fbbf24" stroke-width="1.5" stroke-dasharray="2 2" />
+              <!-- Kuşak -->
+              <rect x="118" y="82" width="24" height="6" rx="2" fill="#ea580c" />
+              <!-- Şalvar -->
+              <path d="M118 88 L142 88 L145 114 L133 114 L130 99 L127 114 L115 114 Z" fill="#334155" />
+              <!-- Çarık -->
+              <path d="M117 114 L126 114 L126 125 Q121 127 115 124 Z" fill="#78350f" />
+              <path d="M134 114 L143 114 L145 124 Q139 127 134 125 Z" fill="#78350f" />
+            </g>
+
+            <!-- Figür 4: Halay Başı (Kalpaklı, Bordo Cepkenli, Mendilli) -->
+            <g class="dancer dancer-4">
+              <!-- Kalpak -->
+              <path d="M166 37 Q176 25 186 37 L185 41 L167 41 Z" fill="#292524" />
+              <!-- Baş -->
+              <circle cx="176" cy="45" r="9" fill="#fed7aa" />
+              <!-- Gömlek ve bordo işlemeli cepken -->
+              <path d="M166 57 Q176 53 186 57 L188 86 L164 86 Z" fill="#f8fafc" />
+              <path d="M166 57 L173 57 L173 84 L164 84 Z" fill="#991b1b" />
+              <path d="M179 57 L186 57 L188 84 L179 84 Z" fill="#991b1b" />
+              <line x1="172" y1="60" x2="172" y2="82" stroke="#fde047" stroke-width="1.6" stroke-dasharray="2 2" />
+              <line x1="180" y1="60" x2="180" y2="82" stroke="#fde047" stroke-width="1.6" stroke-dasharray="2 2" />
+              <!-- Kuşak -->
+              <rect x="164" y="82" width="24" height="6" rx="2" fill="#eab308" />
+              <!-- Şalvar -->
+              <path d="M164 88 L188 88 L191 114 L179 114 L176 99 L173 114 L161 114 Z" fill="#1e293b" />
+              <!-- Çarık -->
+              <path d="M163 114 L172 114 L172 125 Q167 127 161 124 Z" fill="#78350f" />
+              <path d="M180 114 L189 114 L191 124 Q185 127 180 125 Z" fill="#78350f" />
+
+              <!-- Mendil sallayan kol -->
+              <g class="mendil-arm">
+                <line x1="186" y1="61" x2="200" y2="39" stroke="#f8fafc" stroke-width="4.5" stroke-linecap="round" />
+                <path class="mendil" d="M200 39 Q214 29 216 44 Q205 51 200 39 Z" fill="#ef4444" stroke="#fde047" stroke-width="1.2" />
+              </g>
+            </g>
+
+            <!-- El ele tutuşan kollar -->
+            <path d="M48 62 Q61 75 74 60" fill="none" stroke="#f8fafc" stroke-width="4.5" stroke-linecap="round" />
+            <path d="M94 60 Q107 75 120 62" fill="none" stroke="#f8fafc" stroke-width="4.5" stroke-linecap="round" />
+            <path d="M140 62 Q153 75 166 61" fill="none" stroke="#f8fafc" stroke-width="4.5" stroke-linecap="round" />
+          </g>
+        </svg>
+      </aside>
+    </section>
+
+    <footer class="controls-hint">
+      <kbd>↑</kbd> <kbd>↓</kbd> <kbd>←</kbd> <kbd>→</kbd> ile yön verin • Oyun bitince <kbd>Boşluk</kbd> ile yeniden başlatın
+    </footer>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>
+
