@@ -103,6 +103,61 @@ body {
   color: #f8fafc;
   min-width: 24px;
   text-align: right;
+  display: inline-block;
+}
+
+.stat-value.pop {
+  animation: statPop 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes statPop {
+  0% {
+    transform: scale(1);
+    color: #f8fafc;
+  }
+  45% {
+    transform: scale(1.28);
+    color: #fde68a;
+  }
+  100% {
+    transform: scale(1);
+    color: #f8fafc;
+  }
+}
+
+.combo-stat {
+  position: relative;
+  border-color: rgba(251, 191, 36, 0.45);
+  background: rgba(69, 26, 3, 0.45);
+  padding-bottom: 10px;
+  transition: opacity 0.22s ease, transform 0.22s ease;
+}
+
+.combo-stat.hidden {
+  display: none;
+}
+
+.combo-stat .stat-value {
+  color: #fbbf24;
+}
+
+.combo-track {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 4px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.combo-bar {
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f59e0b 0%, #fde047 100%);
+  transform-origin: left center;
 }
 
 .music-btn {
@@ -162,6 +217,59 @@ body {
   height: 100%;
 }
 
+.floating-texts {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 4;
+}
+
+.float-msg {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  color: #fef08a;
+  text-shadow:
+    0 3px 10px rgba(0, 0, 0, 0.85),
+    0 0 12px rgba(245, 158, 11, 0.45);
+  white-space: nowrap;
+  animation: floatUpFade 0.95s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.float-msg.combo {
+  font-size: 1.14rem;
+  color: #fde047;
+  text-shadow:
+    0 3px 12px rgba(0, 0, 0, 0.9),
+    0 0 16px rgba(251, 191, 36, 0.75);
+}
+
+.float-msg.bonus {
+  font-size: 1.2rem;
+  color: #67e8f9;
+  text-shadow:
+    0 3px 12px rgba(0, 0, 0, 0.9),
+    0 0 18px rgba(56, 189, 248, 0.8);
+}
+
+@keyframes floatUpFade {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -25%) scale(0.75);
+  }
+  18% {
+    opacity: 1;
+    transform: translate(-50%, -60%) scale(1.12);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -175%) scale(0.96);
+  }
+}
+
 .record-toast {
   position: absolute;
   top: 16px;
@@ -217,6 +325,18 @@ body {
     0 0 30px rgba(16, 185, 129, 0.15),
     inset 0 1px 0 rgba(255, 255, 255, 0.1);
   max-width: 360px;
+  animation: cardReveal 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes cardReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.94);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
 .overlay-card h2 {
@@ -235,6 +355,28 @@ body {
 
 .overlay-score.hidden {
   display: none;
+}
+
+.overlay-stats {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.overlay-stats.hidden {
+  display: none;
+}
+
+.overlay-stat-chip {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: #e2e8f0;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 999px;
+  padding: 4px 11px;
 }
 
 .overlay-hint {
@@ -260,14 +402,26 @@ body {
     0 18px 38px rgba(0, 0, 0, 0.45),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
   opacity: 0;
-  transform: perspective(600px) rotateY(-8deg) translateX(16px) scale(0.95);
+  transform: perspective(600px) rotateY(-12deg) translateX(22px) scale(0.92);
   pointer-events: none;
-  transition: opacity 0.28s ease, transform 0.28s ease;
+  transition:
+    opacity 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.3s ease,
+    border-color 0.3s ease;
 }
 
 .halay-stage.active {
   opacity: 1;
   transform: perspective(600px) rotateY(-3deg) translateX(0) scale(1);
+}
+
+.halay-stage.active.hyped {
+  border-color: rgba(253, 224, 71, 0.78);
+  box-shadow:
+    0 20px 44px rgba(0, 0, 0, 0.52),
+    0 0 28px rgba(245, 158, 11, 0.32),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .halay-badge {
@@ -290,49 +444,78 @@ body {
 }
 
 .halay-stage.active .halay-group {
-  animation: halaySway 0.48s ease-in-out infinite alternate;
+  animation: halaySway 0.52s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite alternate;
   transform-origin: center bottom;
 }
 
 .halay-stage.active .dancer-1,
 .halay-stage.active .dancer-3 {
-  animation: dancerHop 0.36s ease-in-out infinite alternate;
+  transform-origin: center 115px;
+  animation: dancerHopLeft 0.38s cubic-bezier(0.34, 1.56, 0.64, 1) infinite alternate;
 }
 
 .halay-stage.active .dancer-2,
 .halay-stage.active .dancer-4 {
-  animation: dancerHop 0.36s ease-in-out 0.18s infinite alternate;
+  transform-origin: center 115px;
+  animation: dancerHopRight 0.38s cubic-bezier(0.34, 1.56, 0.64, 1) 0.19s infinite alternate;
 }
 
 .halay-stage.active .mendil-arm {
   transform-origin: 185px 62px;
-  animation: mendilWave 0.34s ease-in-out infinite alternate;
+  animation: mendilWave 0.32s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite alternate;
+}
+
+.halay-stage.active.hyped .halay-group {
+  animation-duration: 0.34s;
+}
+
+.halay-stage.active.hyped .dancer-1,
+.halay-stage.active.hyped .dancer-2,
+.halay-stage.active.hyped .dancer-3,
+.halay-stage.active.hyped .dancer-4 {
+  animation-duration: 0.25s;
+}
+
+.halay-stage.active.hyped .mendil-arm {
+  animation-duration: 0.22s;
 }
 
 @keyframes halaySway {
   0% {
-    transform: translateX(-5px);
+    transform: translateX(-6px) translateY(0);
+  }
+  50% {
+    transform: translateX(0) translateY(-2px);
   }
   100% {
-    transform: translateX(5px);
+    transform: translateX(6px) translateY(0);
   }
 }
 
-@keyframes dancerHop {
+@keyframes dancerHopLeft {
   0% {
-    transform: translateY(0);
+    transform: translateY(0) rotate(-2deg);
   }
   100% {
-    transform: translateY(-7px);
+    transform: translateY(-9px) rotate(2deg);
+  }
+}
+
+@keyframes dancerHopRight {
+  0% {
+    transform: translateY(0) rotate(2deg);
+  }
+  100% {
+    transform: translateY(-9px) rotate(-2deg);
   }
 }
 
 @keyframes mendilWave {
   0% {
-    transform: rotate(-16deg);
+    transform: rotate(-22deg) scale(1);
   }
   100% {
-    transform: rotate(16deg);
+    transform: rotate(22deg) scale(1.06);
   }
 }
 

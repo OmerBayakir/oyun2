@@ -2,11 +2,17 @@
   "use strict";
 
   const GRID_SIZE = 40;
-  const TICK_MS = 110;
+  const BASE_TICK_MS = 115;
+  const MIN_TICK_MS = 85;
   const HALAY_DURATION_MS = 1800;
   const WALL_INTERVAL_NORMAL_MS = 9000;
   const WALL_INTERVAL_FAST_MS = 3500;
+  const WALL_WARNING_MS = 1200;
   const WALL_LIFETIME_MS = 4000;
+  const COMBO_WINDOW_MS = 4500;
+  const MAX_COMBO_MULTIPLIER = 5;
+  const BONUS_FOOD_INTERVAL = 5;
+  const BONUS_FOOD_LIFETIME_MS = 7500;
   const MAX_DYNAMIC_WALL_CELLS = 42;
   const HIGH_SCORE_KEY = "yilan_oyunu_en_yuksek_puan";
 
@@ -16,15 +22,20 @@
 
   const scoreEl = document.getElementById("score");
   const highScoreEl = document.getElementById("high-score");
+  const comboStatEl = document.getElementById("combo-stat");
+  const comboValueEl = document.getElementById("combo-value");
+  const comboBarEl = document.getElementById("combo-bar");
   const musicToggleBtn = document.getElementById("music-toggle");
+  const floatingTextsEl = document.getElementById("floating-texts");
   const overlayEl = document.getElementById("overlay");
   const overlayTitleEl = document.getElementById("overlay-title");
   const overlayScoreEl = document.getElementById("overlay-score");
+  const overlayStatsEl = document.getElementById("overlay-stats");
   const overlayHintEl = document.getElementById("overlay-hint");
   const recordToastEl = document.getElementById("record-toast");
   const halayStageEl = document.getElementById("halay-stage");
 
-  // Sakin arka plan müziği ve kaybetme sesi sentezleyicisi (Web Audio API)
+  // Sakin arka plan müziği ve dinamik ses efektleri (Web Audio API)
   const calmMusic = (function () {
     let audioCtx = null;
     let masterGain = null;
@@ -61,6 +72,38 @@
       masterGain.gain.value = isMuted ? 0 : 0.065;
       masterGain.connect(audioCtx.destination);
       return true;
+    }
+
+    function ensureActiveContext() {
+      if (!ensureContext() || isMuted) {
+        return false;
+      }
+      if (audioCtx.state === "suspended") {
+        audioCtx.resume();
+      }
+      return true;
+    }
+
+    function playTone(type, freq, startOffset, duration, peakGain, endFreq) {
+      const startTime = audioCtx.currentTime + startOffset;
+      const osc = audioCtx.createOscillator();
+      const noteGain = audioCtx.createGain();
+
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, startTime);
+      if (endFreq && endFreq !== freq) {
+        osc.frequency.exponentialRampToValueAtTime(endFreq, startTime + duration);
+      }
+
+      noteGain.gain.setValueAtTime(0.0001, startTime);
+      noteGain.gain.linearRampToValueAtTime(peakGain, startTime + 0.02);
+      noteGain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+      osc.connect(noteGain);
+      noteGain.connect(audioCtx.destination);
+
+      osc.start(startTime);
+      osc.stop(startTime + duration + 0.02);
     }
 
     function playNote(freq) {
@@ -124,34 +167,52 @@
       return isMuted;
     }
 
-    function playLoseSound() {
-      if (!ensureContext() || isMuted) {
+    function playEatSound(combo) {
+      if (!ensureActiveContext()) {
         return;
       }
-      if (audioCtx.state === "suspended") {
-        audioCtx.resume();
+      const scale = [523.25, 587.33, 659.25, 783.99, 880.0];
+      const baseFreq = scale[Math.min(scale.length - 1, Math.max(0, combo - 1))];
+      playTone("sine", baseFreq, 0, 0.16, 0.11, baseFreq * 1.12);
+      if (combo >= 2) {
+        playTone("triangle", baseFreq * 1.5, 0.05, 0.14, 0.06, null);
       }
+    }
 
-      const now = audioCtx.currentTime;
+    function playBonusSound() {
+      if (!ensureActiveContext()) {
+        return;
+      }
+      const notes = [659.25, 783.99, 1046.5];
+      notes.forEach(function (freq, idx) {
+        playTone("sine", freq, idx * 0.07, 0.22, 0.11, null);
+      });
+    }
+
+    function playWallRiseSound() {
+      if (!ensureActiveContext()) {
+        return;
+      }
+      playTone("triangle", 115, 0, 0.2, 0.07, 62);
+    }
+
+    function playRecordSound() {
+      if (!ensureActiveContext()) {
+        return;
+      }
+      const notes = [523.25, 659.25, 783.99, 1046.5];
+      notes.forEach(function (freq, idx) {
+        playTone("triangle", freq, idx * 0.085, 0.26, 0.11, null);
+      });
+    }
+
+    function playLoseSound() {
+      if (!ensureActiveContext()) {
+        return;
+      }
       const loseNotes = [311.13, 261.63, 196.0];
-
       loseNotes.forEach(function (freq, idx) {
-        const startTime = now + idx * 0.14;
-        const osc = audioCtx.createOscillator();
-        const noteGain = audioCtx.createGain();
-
-        osc.type = "triangle";
-        osc.frequency.setValueAtTime(freq, startTime);
-
-        noteGain.gain.setValueAtTime(0.0001, startTime);
-        noteGain.gain.linearRampToValueAtTime(0.14, startTime + 0.02);
-        noteGain.gain.exponentialRampToValueAtTime(0.0001, startTime + 0.28);
-
-        osc.connect(noteGain);
-        noteGain.connect(audioCtx.destination);
-
-        osc.start(startTime);
-        osc.stop(startTime + 0.3);
+        playTone("triangle", freq, idx * 0.14, 0.28, 0.14, null);
       });
     }
 
@@ -159,6 +220,10 @@
       start: start,
       stop: stop,
       toggleMute: toggleMute,
+      playEatSound: playEatSound,
+      playBonusSound: playBonusSound,
+      playWallRiseSound: playWallRiseSound,
+      playRecordSound: playRecordSound,
       playLoseSound: playLoseSound
     };
   })();
@@ -196,6 +261,7 @@
       "uniform vec3 uColor;",
       "uniform vec3 uEmissive;",
       "uniform vec3 uCameraPos;",
+      "uniform vec3 uSunColor;",
       "uniform float uShininess;",
       "uniform float uAlpha;",
       "uniform float uIsSand;",
@@ -251,8 +317,8 @@
       "  float diff2 = max(dot(N, L2), 0.0) * 0.32;",
       "  vec3 H = normalize(L1 + V);",
       "  float spec = pow(max(dot(N, H), 0.0), shine) * (uIsSand > 0.5 ? 0.12 : 0.38);",
-      "  vec3 ambient = baseColor * 0.42;",
-      "  vec3 lit = ambient + baseColor * (diff1 * 0.72 + diff2) + vec3(spec) + extraEmissive;",
+      "  vec3 ambient = baseColor * (0.42 * mix(vec3(1.0), uSunColor, 0.35));",
+      "  vec3 lit = ambient + baseColor * (diff1 * 0.72 * uSunColor + diff2) + vec3(spec) * uSunColor + extraEmissive;",
       "  gl_FragColor = vec4(lit, uAlpha);",
       "}"
     ].join("\n");
@@ -279,25 +345,36 @@
       uColor: gl.getUniformLocation(program, "uColor"),
       uEmissive: gl.getUniformLocation(program, "uEmissive"),
       uCameraPos: gl.getUniformLocation(program, "uCameraPos"),
+      uSunColor: gl.getUniformLocation(program, "uSunColor"),
       uShininess: gl.getUniformLocation(program, "uShininess"),
       uAlpha: gl.getUniformLocation(program, "uAlpha"),
       uIsSand: gl.getUniformLocation(program, "uIsSand"),
       uTrailTex: gl.getUniformLocation(program, "uTrailTex")
     };
 
+    function uploadMesh(positions, normals, indices) {
+      const posBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
+
+      const normBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, normals, gl.STATIC_DRAW);
+
+      const idxBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
+
+      return { posBuf: posBuf, normBuf: normBuf, idxBuf: idxBuf, count: indices.length };
+    }
+
     function createCubeMesh() {
       const positions = new Float32Array([
-        // Ön (+Z)
         -0.5, -0.5,  0.5,  0.5, -0.5,  0.5,  0.5,  0.5,  0.5, -0.5,  0.5,  0.5,
-        // Arka (-Z)
          0.5, -0.5, -0.5, -0.5, -0.5, -0.5, -0.5,  0.5, -0.5,  0.5,  0.5, -0.5,
-        // Üst (+Y)
         -0.5,  0.5,  0.5,  0.5,  0.5,  0.5,  0.5,  0.5, -0.5, -0.5,  0.5, -0.5,
-        // Alt (-Y)
         -0.5, -0.5, -0.5,  0.5, -0.5, -0.5,  0.5, -0.5,  0.5, -0.5, -0.5,  0.5,
-        // Sağ (+X)
          0.5, -0.5,  0.5,  0.5, -0.5, -0.5,  0.5,  0.5, -0.5,  0.5,  0.5,  0.5,
-        // Sol (-X)
         -0.5, -0.5, -0.5, -0.5, -0.5,  0.5, -0.5,  0.5,  0.5, -0.5,  0.5, -0.5
       ]);
 
@@ -362,22 +439,6 @@
       });
 
       return uploadMesh(new Float32Array(pos), new Float32Array(norm), new Uint16Array(idx));
-    }
-
-    function uploadMesh(positions, normals, indices) {
-      const posBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, positions, gl.STATIC_DRAW);
-
-      const normBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, normals, gl.STATIC_DRAW);
-
-      const idxBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, idxBuf);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-
-      return { posBuf: posBuf, normBuf: normBuf, idxBuf: idxBuf, count: indices.length };
     }
 
     function mat4Perspective(fovRad, aspect, near, far) {
@@ -445,13 +506,13 @@
       const pos = [];
       const norm = [];
       const idx = [];
-      const step = (extent * 2) / subdiv;
+      const stepSize = (extent * 2) / subdiv;
       const eps = 0.25;
 
       for (let iz = 0; iz <= subdiv; iz += 1) {
-        const z = -extent + iz * step;
+        const z = -extent + iz * stepSize;
         for (let ix = 0; ix <= subdiv; ix += 1) {
-          const x = -extent + ix * step;
+          const x = -extent + ix * stepSize;
           const y = sandElevation(x, z);
           const dx = (sandElevation(x + eps, z) - sandElevation(x - eps, z)) / (2 * eps);
           const dz = (sandElevation(x, z + eps) - sandElevation(x, z - eps)) / (2 * eps);
@@ -583,10 +644,12 @@
     canvas.width = displayW * dpr;
     canvas.height = displayH * dpr;
 
-    const cameraPos = [0, 38.5, 31.5];
-    const targetPos = [0, 0, 1.4];
+    const baseCameraPos = [0, 38.5, 31.5];
+    const baseTargetPos = [0, 0, 1.4];
     const projection = mat4Perspective((43 * Math.PI) / 180, displayW / displayH, 0.5, 160);
-    const view = mat4LookAt(cameraPos, targetPos, [0, 1, 0]);
+    let currentView = mat4LookAt(baseCameraPos, baseTargetPos, [0, 1, 0]);
+    let camOffsetX = 0;
+    let camOffsetZ = 0;
 
     let sparks3D = [];
     let shakePower = 0;
@@ -627,6 +690,30 @@
       };
     }
 
+    function projectGridToScreenPct(gx, gz, heightOffset) {
+      const world = gridToWorld(gx, gz);
+      const wy = sandElevation(world.x, world.z) + (heightOffset || 1.2);
+      const v = currentView;
+      const p = projection;
+
+      const vx = v[0] * world.x + v[4] * wy + v[8] * world.z + v[12];
+      const vy = v[1] * world.x + v[5] * wy + v[9] * world.z + v[13];
+      const vz = v[2] * world.x + v[6] * wy + v[10] * world.z + v[14];
+      const vw = v[3] * world.x + v[7] * wy + v[11] * world.z + v[15];
+
+      const cx = p[0] * vx + p[4] * vy + p[8] * vz + p[12] * vw;
+      const cy = p[1] * vx + p[5] * vy + p[9] * vz + p[13] * vw;
+      const cw = p[3] * vx + p[7] * vy + p[11] * vz + p[15] * vw || 1;
+
+      const ndcX = cx / cw;
+      const ndcY = cy / cw;
+
+      return {
+        leftPct: Math.min(88, Math.max(12, (ndcX * 0.5 + 0.5) * 100)),
+        topPct: Math.min(86, Math.max(14, (0.5 - ndcY * 0.5) * 100))
+      };
+    }
+
     function spawnSandStepParticles(gx, gz) {
       const pos = gridToWorld(gx, gz);
       for (let i = 0; i < 2; i += 1) {
@@ -645,28 +732,62 @@
       }
     }
 
-    function spawnEatSparks(gx, gz) {
+    function spawnEatSparks(gx, gz, isBonus) {
       const pos = gridToWorld(gx, gz);
-      for (let i = 0; i < 14; i += 1) {
-        const angle = (Math.PI * 2 * i) / 14 + Math.random() * 0.3;
-        const speed = 0.08 + Math.random() * 0.14;
+      const count = isBonus ? 22 : 14;
+      for (let i = 0; i < count; i += 1) {
+        const angle = (Math.PI * 2 * i) / count + Math.random() * 0.3;
+        const speed = (isBonus ? 0.12 : 0.08) + Math.random() * 0.14;
+        const color = isBonus
+          ? (i % 2 === 0 ? [1.0, 0.85, 0.2] : [0.25, 0.92, 1.0])
+          : (i % 2 === 0 ? [1.0, 0.65, 0.15] : [0.3, 0.95, 0.7]);
         sparks3D.push({
           x: pos.x,
           y: 0.65,
           z: pos.z,
           vx: Math.cos(angle) * speed,
-          vy: 0.12 + Math.random() * 0.12,
+          vy: 0.12 + Math.random() * 0.14,
           vz: Math.sin(angle) * speed,
           life: 0,
-          maxLife: 24 + Math.floor(Math.random() * 10),
-          size: 0.22,
-          color: i % 2 === 0 ? [1.0, 0.65, 0.15] : [0.3, 0.95, 0.7]
+          maxLife: (isBonus ? 30 : 24) + Math.floor(Math.random() * 10),
+          size: isBonus ? 0.26 : 0.22,
+          color: color
+        });
+      }
+    }
+
+    function spawnWallCollapseSparks(gx, gz) {
+      const pos = gridToWorld(gx, gz);
+      for (let i = 0; i < 4; i += 1) {
+        sparks3D.push({
+          x: pos.x + (Math.random() - 0.5) * 0.5,
+          y: 0.45,
+          z: pos.z + (Math.random() - 0.5) * 0.5,
+          vx: (Math.random() - 0.5) * 0.09,
+          vy: 0.08 + Math.random() * 0.08,
+          vz: (Math.random() - 0.5) * 0.09,
+          life: 0,
+          maxLife: 18 + Math.floor(Math.random() * 8),
+          size: 0.2,
+          color: [0.85, 0.55, 0.3]
         });
       }
     }
 
     function triggerShake() {
-      shakePower = 0.55;
+      shakePower = 0.62;
+    }
+
+    function getInterpolatedHead(interpT) {
+      if (snake.length === 0) {
+        return { x: 20, y: 20 };
+      }
+      const curr = snake[0];
+      const prev = prevSnake[0] || curr;
+      return {
+        x: prev.x + (curr.x - prev.x) * interpT,
+        y: prev.y + (curr.y - prev.y) * interpT
+      };
     }
 
     function render(timeMs) {
@@ -674,19 +795,49 @@
       gl.clearColor(0.02, 0.05, 0.07, 0.0);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 
-      let activeView = view;
+      const now = Date.now();
+      const tickDuration = getCurrentTickMs();
+      const interpT = status === "playing" ? Math.min(1, (now - lastTickAt) / tickDuration) : 1;
+
+      const interpHead = getInterpolatedHead(interpT);
+      const headWorld = gridToWorld(interpHead.x, interpHead.y);
+      camOffsetX += (headWorld.x * 0.055 - camOffsetX) * 0.07;
+      camOffsetZ += (headWorld.z * 0.045 - camOffsetZ) * 0.07;
+
+      const breathY = Math.sin(timeMs * 0.0012) * 0.2;
+      let shakeX = 0;
+      let shakeZ = 0;
       if (shakePower > 0.01) {
-        const sx = (Math.random() - 0.5) * shakePower;
-        const sz = (Math.random() - 0.5) * shakePower;
-        activeView = mat4LookAt([cameraPos[0] + sx, cameraPos[1], cameraPos[2] + sz], targetPos, [0, 1, 0]);
+        shakeX = (Math.random() - 0.5) * shakePower;
+        shakeZ = (Math.random() - 0.5) * shakePower;
         shakePower *= 0.86;
       }
 
-      gl.uniformMatrix4fv(loc.uProjection, false, projection);
-      gl.uniformMatrix4fv(loc.uView, false, activeView);
-      gl.uniform3fv(loc.uCameraPos, cameraPos);
+      const eyePos = [
+        baseCameraPos[0] + camOffsetX + shakeX,
+        baseCameraPos[1] + breathY,
+        baseCameraPos[2] + camOffsetZ * 0.7 + shakeZ
+      ];
+      const targetPos = [
+        baseTargetPos[0] + camOffsetX * 0.75,
+        baseTargetPos[1],
+        baseTargetPos[2] + camOffsetZ * 0.75
+      ];
+      currentView = mat4LookAt(eyePos, targetPos, [0, 1, 0]);
 
-      const now = Date.now();
+      // Skora bağlı gün batımı ışık geçişi (öğle altını -> sıcak gün batımı)
+      const sunsetMix = Math.min(1, score / 260);
+      const sunColor = [
+        1.0 + sunsetMix * 0.1,
+        0.96 - sunsetMix * 0.18,
+        0.88 - sunsetMix * 0.32
+      ];
+
+      gl.uniformMatrix4fv(loc.uProjection, false, projection);
+      gl.uniformMatrix4fv(loc.uView, false, currentView);
+      gl.uniform3fv(loc.uCameraPos, eyePos);
+      gl.uniform3fv(loc.uSunColor, sunColor);
+
       fadeSandTrail(now);
       if (trailDirty) {
         gl.activeTexture(gl.TEXTURE0);
@@ -707,7 +858,7 @@
         true
       );
 
-      // Çöl Sınır İşaretleri (Düşük kumtaşı sınır çıkıntıları)
+      // Çöl Sınır İşaretleri
       const rimColor = [0.56, 0.39, 0.22];
       const rimEmissive = [0.03, 0.015, 0.005];
       const wallOffset = GRID_SIZE / 2 + 0.3;
@@ -716,7 +867,7 @@
       drawMesh(cubeMesh, mat4Model(-wallOffset, 0.22, 0, 0.48, 0.46, GRID_SIZE, 0), rimColor, rimEmissive, 12, 1.0);
       drawMesh(cubeMesh, mat4Model(wallOffset, 0.22, 0, 0.48, 0.46, GRID_SIZE, 0), rimColor, rimEmissive, 12, 1.0);
 
-      // Çöl Kayaları ve Kaktüsler (Oyun alanı dışındaki kum tepelerinde)
+      // Çöl Kayaları ve Kaktüsler
       for (let p = 0; p < desertProps.length; p += 1) {
         const prop = desertProps[p];
         const baseY = sandElevation(prop.x, prop.z);
@@ -730,29 +881,35 @@
             1.0
           );
         } else {
+          drawMesh(cubeMesh, mat4Model(prop.x, baseY + prop.h * 0.45, prop.z, 0.46, prop.h, 0.46, 0.2), [0.16, 0.48, 0.24], [0.01, 0.04, 0.01], 16, 1.0);
+          drawMesh(cubeMesh, mat4Model(prop.x + 0.42, baseY + prop.h * 0.58, prop.z, 0.42, 0.26, 0.26, 0.2), [0.16, 0.48, 0.24], [0.01, 0.04, 0.01], 16, 1.0);
+          drawMesh(cubeMesh, mat4Model(prop.x + 0.58, baseY + prop.h * 0.72, prop.z, 0.26, 0.55, 0.26, 0.2), [0.16, 0.48, 0.24], [0.01, 0.04, 0.01], 16, 1.0);
+        }
+      }
+
+      // Duvar Çıkış Ön Uyarısı (Kum üzerinde titreşen turuncu uyarı kareleri)
+      for (let pwIdx = 0; pwIdx < pendingWalls.length; pwIdx += 1) {
+        const pw = pendingWalls[pwIdx];
+        const elapsedWarn = now - pw.createdAt;
+        if (elapsedWarn >= WALL_WARNING_MS) {
+          continue;
+        }
+        const warnRatio = elapsedWarn / WALL_WARNING_MS;
+        const blink = 0.45 + Math.abs(Math.sin(timeMs * 0.018)) * 0.55;
+        const warnScale = 0.45 + warnRatio * 0.45;
+        for (let c = 0; c < pw.cells.length; c += 1) {
+          const cell = pw.cells[c];
+          const cPos = gridToWorld(cell.x, cell.z);
+          const cGroundY = sandElevation(cPos.x, cPos.z);
+          const jitterX = (Math.random() - 0.5) * 0.06 * warnRatio;
+          const jitterZ = (Math.random() - 0.5) * 0.06 * warnRatio;
           drawMesh(
             cubeMesh,
-            mat4Model(prop.x, baseY + prop.h * 0.45, prop.z, 0.46, prop.h, 0.46, 0.2),
-            [0.16, 0.48, 0.24],
-            [0.01, 0.04, 0.01],
-            16,
-            1.0
-          );
-          drawMesh(
-            cubeMesh,
-            mat4Model(prop.x + 0.42, baseY + prop.h * 0.58, prop.z, 0.42, 0.26, 0.26, 0.2),
-            [0.16, 0.48, 0.24],
-            [0.01, 0.04, 0.01],
-            16,
-            1.0
-          );
-          drawMesh(
-            cubeMesh,
-            mat4Model(prop.x + 0.58, baseY + prop.h * 0.72, prop.z, 0.26, 0.55, 0.26, 0.2),
-            [0.16, 0.48, 0.24],
-            [0.01, 0.04, 0.01],
-            16,
-            1.0
+            mat4Model(cPos.x + jitterX, cGroundY + 0.035, cPos.z + jitterZ, warnScale, 0.05, warnScale, 0),
+            [0.98, 0.42, 0.16],
+            [0.45 * blink, 0.14 * blink, 0.04],
+            20,
+            0.55 + 0.35 * blink
           );
         }
       }
@@ -766,7 +923,7 @@
         }
         const wPos = gridToWorld(wall.x, wall.z);
         const groundY = sandElevation(wPos.x, wPos.z);
-        const rise = Math.min(1, elapsed / 260);
+        const rise = Math.min(1, elapsed / 240);
         const remaining = WALL_LIFETIME_MS - elapsed;
         const sink = remaining < 400 ? Math.max(0.05, remaining / 400) : 1;
         const h = 0.98 * (0.2 + 0.8 * rise) * sink;
@@ -797,7 +954,7 @@
         );
       }
 
-      // Yem (Dönen 3B Kristal, Işıltılı Hücre İşareti ve Gölge)
+      // Normal Yem (Dönen 3B Kristal, Işıltılı Hücre İşareti ve Gölge)
       const foodPos = gridToWorld(food.x, food.y);
       const foodGroundY = sandElevation(foodPos.x, foodPos.z);
       const pulse = 0.85 + Math.sin(timeMs * 0.006) * 0.12;
@@ -821,25 +978,92 @@
         1.0
       );
 
-      // Yılan Segmentleri (Kumun Üzerinden Süzülen Renk Geçişli 3B Bloklar + Gölge + Gözler)
-      const len = snake.length;
-      for (let i = len - 1; i >= 0; i -= 1) {
-        const seg = snake[i];
-        const pos = gridToWorld(seg.x, seg.y);
-        const groundY = sandElevation(pos.x, pos.z);
-        const isHead = i === 0;
-        const t = len > 1 ? i / (len - 1) : 0;
-        const taper = isHead ? 1 : Math.max(0.74, 1 - t * 0.2);
-        const size = (isHead ? 0.9 : 0.82) * taper;
-        const height = (isHead ? 0.78 : 0.62) * (isHead ? 1 : Math.max(0.78, 1 - t * 0.15));
-
-        const r = isHead ? 0.14 : 0.08 + t * 0.12;
-        const g = isHead ? 0.76 : 0.58 - t * 0.18;
-        const b = isHead ? 0.46 : 0.32 + t * 0.08;
+      // Süreli Altın Vaha Bonusu
+      if (bonusFood && now < bonusFood.expiresAt) {
+        const bPos = gridToWorld(bonusFood.x, bonusFood.y);
+        const bGroundY = sandElevation(bPos.x, bPos.z);
+        const bRemaining = bonusFood.expiresAt - now;
+        const bFade = bRemaining < 1500 ? 0.5 + 0.5 * Math.sin(timeMs * 0.022) : 1.0;
+        const bBob = Math.sin(timeMs * 0.007) * 0.2;
+        const bRot = timeMs * 0.0048;
 
         drawMesh(
           cubeMesh,
-          mat4Model(pos.x + 0.06, groundY + 0.015, pos.z + 0.06, size * 0.98, 0.01, size * 0.98, 0),
+          mat4Model(bPos.x, bGroundY + 0.03, bPos.z, 1.05, 0.03, 1.05, -bRot * 0.5),
+          [0.22, 0.88, 0.96],
+          [0.12, 0.35, 0.45],
+          24,
+          0.65 * bFade
+        );
+        drawMesh(
+          gemMesh,
+          mat4Model(bPos.x, bGroundY + 0.84 + bBob, bPos.z, 0.82, 0.82, 0.82, bRot),
+          [1.0, 0.84, 0.22],
+          [0.35, 0.25, 0.04],
+          96,
+          bFade
+        );
+      }
+
+      // Yılan Segmentleri (60 FPS İnterpolasyon + Organik Kıvrılma + Yutma Nabzı)
+      const len = snake.length;
+      const isHyped = comboCount >= 3 && now < comboExpiresAt;
+      for (let i = len - 1; i >= 0; i -= 1) {
+        const curr = snake[i];
+        const prev = prevSnake[i] || curr;
+        const ix = prev.x + (curr.x - prev.x) * interpT;
+        const iz = prev.y + (curr.y - prev.y) * interpT;
+        const pos = gridToWorld(ix, iz);
+        const isHead = i === 0;
+        const isTail = i === len - 1;
+
+        // Hareket yönüne dik hafif kıvrılma dalgası
+        let segDx = direction.x;
+        let segDz = direction.y;
+        if (!isHead) {
+          const ahead = snake[i - 1];
+          const prevAhead = prevSnake[i - 1] || ahead;
+          const ax = prevAhead.x + (ahead.x - prevAhead.x) * interpT;
+          const az = prevAhead.y + (ahead.y - prevAhead.y) * interpT;
+          const vx = ax - ix;
+          const vz = az - iz;
+          const vLen = Math.hypot(vx, vz);
+          if (vLen > 0.01) {
+            segDx = vx / vLen;
+            segDz = vz / vLen;
+          }
+        }
+        const slitherAmp = (isHead || isTail) ? 0 : 0.055;
+        const slither = Math.sin(timeMs * 0.0085 - i * 0.85) * slitherAmp;
+        const wx = pos.x - segDz * slither;
+        const wz = pos.z + segDx * slither;
+        const groundY = sandElevation(wx, wz);
+
+        // Yem yutma nabzı (baştan kuyruğa ilerler)
+        let pulseBoost = 0;
+        for (let ep = 0; ep < eatPulses.length; ep += 1) {
+          const waveAge = now - eatPulses[ep].startedAt - i * 42;
+          if (waveAge >= 0 && waveAge <= 220) {
+            pulseBoost += Math.sin((waveAge / 220) * Math.PI) * eatPulses[ep].strength;
+          }
+        }
+
+        const t = len > 1 ? i / (len - 1) : 0;
+        const taper = isHead ? 1 : Math.max(0.74, 1 - t * 0.2);
+        const size = (isHead ? 0.92 : 0.84) * taper * (1 + pulseBoost);
+        const height = (isHead ? 0.8 : 0.64) * (isHead ? 1 : Math.max(0.78, 1 - t * 0.15)) * (1 + pulseBoost * 0.8);
+
+        let r = isHead ? 0.14 : 0.08 + t * 0.12;
+        let g = isHead ? 0.78 : 0.6 - t * 0.18;
+        let b = isHead ? 0.48 : 0.34 + t * 0.08;
+        if (isHyped) {
+          r += 0.12;
+          g += 0.08;
+        }
+
+        drawMesh(
+          cubeMesh,
+          mat4Model(wx + 0.06, groundY + 0.015, wz + 0.06, size * 0.98, 0.01, size * 0.98, 0),
           [0.22, 0.14, 0.06],
           [0, 0, 0],
           4,
@@ -848,20 +1072,20 @@
 
         drawMesh(
           cubeMesh,
-          mat4Model(pos.x, groundY + height / 2 - 0.06, pos.z, size, height, size, 0),
+          mat4Model(wx, groundY + height / 2 - 0.06, wz, size, height, size, 0),
           [r, g, b],
-          isHead ? [0.03, 0.12, 0.07] : [0.01, 0.04, 0.02],
-          52,
+          isHead ? [0.04, 0.14, 0.08] : (isHyped ? [0.06, 0.07, 0.01] : [0.01, 0.04, 0.02]),
+          56,
           1.0
         );
 
         if (isHead) {
           const forward = 0.24;
           const side = 0.22;
-          const e1x = pos.x + direction.x * forward - direction.y * side;
-          const e1z = pos.z + direction.y * forward + direction.x * side;
-          const e2x = pos.x + direction.x * forward + direction.y * side;
-          const e2z = pos.z + direction.y * forward - direction.x * side;
+          const e1x = wx + direction.x * forward - direction.y * side;
+          const e1z = wz + direction.y * forward + direction.x * side;
+          const e2x = wx + direction.x * forward + direction.y * side;
+          const e2z = wz + direction.y * forward - direction.x * side;
 
           drawMesh(cubeMesh, mat4Model(e1x, groundY + height, e1z, 0.18, 0.16, 0.18, 0), [0.04, 0.1, 0.06], [0, 0, 0], 16, 1.0);
           drawMesh(cubeMesh, mat4Model(e2x, groundY + height, e2z, 0.18, 0.16, 0.18, 0), [0.04, 0.1, 0.06], [0, 0, 0], 16, 1.0);
@@ -893,6 +1117,8 @@
       render: render,
       spawnEatSparks: spawnEatSparks,
       spawnSandStepParticles: spawnSandStepParticles,
+      spawnWallCollapseSparks: spawnWallCollapseSparks,
+      projectGridToScreenPct: projectGridToScreenPct,
       stampSandTrail: stampSandTrail,
       clearSandTrail: clearSandTrail,
       triggerShake: triggerShake
@@ -900,11 +1126,20 @@
   })();
 
   let snake = [];
+  let prevSnake = [];
+  let lastTickAt = Date.now();
+  let pendingWalls = [];
   let dynamicWalls = [];
+  let eatPulses = [];
   let currentWallIntervalMs = WALL_INTERVAL_NORMAL_MS;
   let direction = { x: 1, y: 0 };
   let directionQueue = [];
   let food = { x: 30, y: 20 };
+  let bonusFood = null;
+  let foodsEaten = 0;
+  let comboCount = 0;
+  let comboExpiresAt = 0;
+  let bestCombo = 1;
   let score = 0;
   let highScore = loadHighScore();
   let recordToBeat = highScore;
@@ -916,6 +1151,10 @@
   let recordToastTimer = null;
   let confettiParticles = [];
   let confettiFrameId = null;
+
+  function getCurrentTickMs() {
+    return Math.max(MIN_TICK_MS, BASE_TICK_MS - Math.floor(score / 40) * 3);
+  }
 
   function loadHighScore() {
     try {
@@ -941,15 +1180,30 @@
       { x: 19, y: 20 },
       { x: 18, y: 20 }
     ];
+    prevSnake = snake.map(function (seg) {
+      return { x: seg.x, y: seg.y };
+    });
+    lastTickAt = Date.now();
+    pendingWalls = [];
     dynamicWalls = [];
+    eatPulses = [];
     currentWallIntervalMs = WALL_INTERVAL_NORMAL_MS;
     direction = { x: 1, y: 0 };
     directionQueue = [];
+    bonusFood = null;
+    foodsEaten = 0;
+    comboCount = 0;
+    comboExpiresAt = 0;
+    bestCombo = 1;
     score = 0;
     recordToBeat = highScore;
     recordCelebrated = false;
+    floatingTextsEl.innerHTML = "";
+    overlayStatsEl.classList.add("hidden");
+    overlayStatsEl.innerHTML = "";
     hideRecordToast();
     updateScoreUI();
+    updateComboUI(Date.now());
     placeFood();
     hideHalay();
     if (renderer3D) {
@@ -958,9 +1212,11 @@
     }
   }
 
-  function pruneExpiredState(now) {
-    dynamicWalls = dynamicWalls.filter(function (w) {
-      return now - w.createdAt < WALL_LIFETIME_MS;
+  function isCellInPendingWall(x, z) {
+    return pendingWalls.some(function (pw) {
+      return pw.cells.some(function (c) {
+        return c.x === x && c.z === z;
+      });
     });
   }
 
@@ -970,6 +1226,55 @@
     });
   }
 
+  function promotePendingWalls(now) {
+    if (pendingWalls.length === 0) {
+      return;
+    }
+    const stillPending = [];
+    let roseAnyWall = false;
+
+    for (let i = 0; i < pendingWalls.length; i += 1) {
+      const pw = pendingWalls[i];
+      if (now - pw.createdAt < WALL_WARNING_MS) {
+        stillPending.push(pw);
+        continue;
+      }
+
+      for (let c = 0; c < pw.cells.length; c += 1) {
+        const cell = pw.cells[c];
+        const onSnake = snake.some(function (seg) {
+          return seg.x === cell.x && seg.y === cell.z;
+        });
+        const onFood = food.x === cell.x && food.y === cell.z;
+        const onBonus = bonusFood !== null && bonusFood.x === cell.x && bonusFood.y === cell.z;
+        if (!onSnake && !onFood && !onBonus && !isWallAt(cell.x, cell.z)) {
+          dynamicWalls.push({ x: cell.x, z: cell.z, createdAt: now });
+          roseAnyWall = true;
+        }
+      }
+    }
+
+    pendingWalls = stillPending;
+    if (dynamicWalls.length > MAX_DYNAMIC_WALL_CELLS) {
+      dynamicWalls = dynamicWalls.slice(dynamicWalls.length - MAX_DYNAMIC_WALL_CELLS);
+    }
+    if (roseAnyWall) {
+      calmMusic.playWallRiseSound();
+    }
+  }
+
+  function pruneExpiredState(now) {
+    dynamicWalls = dynamicWalls.filter(function (w) {
+      return now - w.createdAt < WALL_LIFETIME_MS;
+    });
+    eatPulses = eatPulses.filter(function (ep) {
+      return now - ep.startedAt < snake.length * 45 + 300;
+    });
+    if (bonusFood && now >= bonusFood.expiresAt) {
+      bonusFood = null;
+    }
+  }
+
   function spawnDynamicWall() {
     if (status !== "playing") {
       return;
@@ -977,7 +1282,7 @@
 
     const head = snake[0];
     const isRow = Math.random() < 0.5;
-    const length = 4 + Math.floor(Math.random() * 4); // 4-7 blokluk duvar
+    const length = 4 + Math.floor(Math.random() * 4);
     const now = Date.now();
     pruneExpiredState(now);
 
@@ -996,55 +1301,112 @@
         });
         const nearHead = Math.abs(cx - head.x) <= 4 && Math.abs(cz - head.y) <= 4;
         const onFood = food.x === cx && food.y === cz;
+        const onBonus = bonusFood !== null && bonusFood.x === cx && bonusFood.y === cz;
 
-        if (onSnake || nearHead || onFood || isWallAt(cx, cz)) {
+        if (onSnake || nearHead || onFood || onBonus || isWallAt(cx, cz) || isCellInPendingWall(cx, cz)) {
           valid = false;
           break;
         }
-        candidate.push({ x: cx, z: cz, createdAt: now });
+        candidate.push({ x: cx, z: cz });
       }
 
       if (valid) {
-        dynamicWalls = dynamicWalls.concat(candidate);
-        if (dynamicWalls.length > MAX_DYNAMIC_WALL_CELLS) {
-          dynamicWalls = dynamicWalls.slice(dynamicWalls.length - MAX_DYNAMIC_WALL_CELLS);
-        }
+        pendingWalls.push({ cells: candidate, createdAt: now });
         break;
       }
     }
   }
 
-  function updateScoreUI() {
+  function updateScoreUI(animatePop) {
     scoreEl.textContent = String(score);
     highScoreEl.textContent = String(highScore);
+    if (animatePop) {
+      scoreEl.classList.remove("pop");
+      void scoreEl.offsetWidth;
+      scoreEl.classList.add("pop");
+    }
   }
 
-  function placeFood() {
+  function updateComboUI(now) {
+    if (comboCount > 1 && now < comboExpiresAt && status === "playing") {
+      const multiplier = Math.min(MAX_COMBO_MULTIPLIER, comboCount);
+      const ratio = Math.max(0, Math.min(1, (comboExpiresAt - now) / COMBO_WINDOW_MS));
+      comboValueEl.textContent = "x" + multiplier;
+      comboBarEl.style.transform = "scaleX(" + ratio.toFixed(3) + ")";
+      comboStatEl.classList.remove("hidden");
+    } else {
+      comboStatEl.classList.add("hidden");
+    }
+  }
+
+  function spawnFloatingText(gx, gz, text, variant) {
+    if (!renderer3D) {
+      return;
+    }
+    const pos = renderer3D.projectGridToScreenPct(gx, gz, 1.35);
+    const el = document.createElement("div");
+    el.className = "float-msg" + (variant ? " " + variant : "");
+    el.textContent = text;
+    el.style.left = pos.leftPct + "%";
+    el.style.top = pos.topPct + "%";
+    floatingTextsEl.appendChild(el);
+
+    const removeEl = function () {
+      if (el.parentNode) {
+        el.parentNode.removeChild(el);
+      }
+    };
+    el.addEventListener("animationend", removeEl);
+    window.setTimeout(removeEl, 1100);
+  }
+
+  function findEmptyCell() {
     const emptyCells = [];
     for (let y = 0; y < GRID_SIZE; y += 1) {
       for (let x = 0; x < GRID_SIZE; x += 1) {
         const occupied = snake.some(function (seg) {
           return seg.x === x && seg.y === y;
         });
-        if (!occupied && !isWallAt(x, y)) {
+        const onFood = food.x === x && food.y === y;
+        const onBonus = bonusFood !== null && bonusFood.x === x && bonusFood.y === y;
+        if (!occupied && !onFood && !onBonus && !isWallAt(x, y) && !isCellInPendingWall(x, y)) {
           emptyCells.push({ x: x, y: y });
         }
       }
     }
     if (emptyCells.length === 0) {
-      return;
+      return null;
     }
-    const randomIndex = Math.floor(Math.random() * emptyCells.length);
-    food = emptyCells[randomIndex];
+    return emptyCells[Math.floor(Math.random() * emptyCells.length)];
   }
 
-  function triggerHalay() {
+  function placeFood() {
+    const cell = findEmptyCell();
+    if (cell) {
+      food = cell;
+    }
+  }
+
+  function spawnBonusFood(now) {
+    const cell = findEmptyCell();
+    if (cell) {
+      bonusFood = {
+        x: cell.x,
+        y: cell.y,
+        expiresAt: now + BONUS_FOOD_LIFETIME_MS
+      };
+    }
+  }
+
+  function triggerHalay(hyped) {
     halayStageEl.classList.add("active");
+    halayStageEl.classList.toggle("hyped", Boolean(hyped));
     if (halayTimer !== null) {
       window.clearTimeout(halayTimer);
     }
     halayTimer = window.setTimeout(function () {
       halayStageEl.classList.remove("active");
+      halayStageEl.classList.remove("hyped");
       halayTimer = null;
     }, HALAY_DURATION_MS);
   }
@@ -1055,6 +1417,7 @@
       halayTimer = null;
     }
     halayStageEl.classList.remove("active");
+    halayStageEl.classList.remove("hyped");
   }
 
   function hideRecordToast() {
@@ -1075,6 +1438,7 @@
       recordToastTimer = null;
     }, 2400);
 
+    calmMusic.playRecordSound();
     launchConfetti();
   }
 
@@ -1139,19 +1503,31 @@
     }
   }
 
+  function scheduleNextTick() {
+    if (tickTimer !== null) {
+      window.clearTimeout(tickTimer);
+    }
+    tickTimer = window.setTimeout(tickRunner, getCurrentTickMs());
+  }
+
+  function tickRunner() {
+    step();
+    if (status === "playing") {
+      scheduleNextTick();
+    }
+  }
+
   function startPlaying(initialDir) {
     if (initialDir) {
       direction = initialDir;
       directionQueue = [];
     }
     status = "playing";
+    lastTickAt = Date.now();
     overlayEl.classList.add("hidden");
     calmMusic.start();
 
-    if (tickTimer !== null) {
-      window.clearInterval(tickTimer);
-    }
-    tickTimer = window.setInterval(step, TICK_MS);
+    scheduleNextTick();
 
     if (wallTimer !== null) {
       window.clearInterval(wallTimer);
@@ -1163,7 +1539,7 @@
   function endGame() {
     status = "gameover";
     if (tickTimer !== null) {
-      window.clearInterval(tickTimer);
+      window.clearTimeout(tickTimer);
       tickTimer = null;
     }
     if (wallTimer !== null) {
@@ -1175,10 +1551,17 @@
     }
     calmMusic.stop();
     calmMusic.playLoseSound();
+    updateComboUI(Date.now());
 
     overlayTitleEl.textContent = "Ah ulan be canın sağ olsun";
     overlayScoreEl.textContent = "Toplam Puan: " + score;
     overlayScoreEl.classList.remove("hidden");
+
+    overlayStatsEl.innerHTML =
+      '<span class="overlay-stat-chip">Yenilen Yem: ' + foodsEaten + "</span>" +
+      '<span class="overlay-stat-chip">En İyi Kombo: x' + bestCombo + "</span>";
+    overlayStatsEl.classList.remove("hidden");
+
     overlayHintEl.textContent = "Yeniden başlamak için Boşluk tuşuna basın.";
     overlayEl.classList.remove("hidden");
   }
@@ -1188,6 +1571,24 @@
     startPlaying({ x: 1, y: 0 });
   }
 
+  function checkHighScoreAndWallRate() {
+    if (score > highScore) {
+      highScore = score;
+      saveHighScore(highScore);
+    }
+    if (!recordCelebrated && recordToBeat > 0 && score >= recordToBeat) {
+      recordCelebrated = true;
+      triggerRecordCelebration();
+    }
+    if (score > 50 && currentWallIntervalMs !== WALL_INTERVAL_FAST_MS) {
+      currentWallIntervalMs = WALL_INTERVAL_FAST_MS;
+      if (wallTimer !== null) {
+        window.clearInterval(wallTimer);
+      }
+      wallTimer = window.setInterval(spawnDynamicWall, WALL_INTERVAL_FAST_MS);
+    }
+  }
+
   function step() {
     if (status !== "playing") {
       return;
@@ -1195,6 +1596,7 @@
 
     const now = Date.now();
     pruneExpiredState(now);
+    promotePendingWalls(now);
 
     if (directionQueue.length > 0) {
       direction = directionQueue.shift();
@@ -1218,6 +1620,7 @@
     }
 
     const ateFood = nextHead.x === food.x && nextHead.y === food.y;
+    const ateBonus = bonusFood !== null && nextHead.x === bonusFood.x && nextHead.y === bonusFood.y;
     const bodyToCheck = ateFood ? snake : snake.slice(0, snake.length - 1);
     const hitSelf = bodyToCheck.some(function (seg) {
       return seg.x === nextHead.x && seg.y === nextHead.y;
@@ -1228,6 +1631,11 @@
       return;
     }
 
+    prevSnake = snake.map(function (seg) {
+      return { x: seg.x, y: seg.y };
+    });
+    lastTickAt = now;
+
     snake.unshift(nextHead);
 
     if (renderer3D) {
@@ -1236,34 +1644,71 @@
     }
 
     if (ateFood) {
+      prevSnake.splice(1, 0, { x: head.x, y: head.y });
+      foodsEaten += 1;
+
+      comboCount = now < comboExpiresAt ? comboCount + 1 : 1;
+      comboExpiresAt = now + COMBO_WINDOW_MS;
+      const multiplier = Math.min(MAX_COMBO_MULTIPLIER, comboCount);
+      if (multiplier > bestCombo) {
+        bestCombo = multiplier;
+      }
+
+      const points = 10 * multiplier;
+      score += points;
+      eatPulses.push({ startedAt: now, strength: 0.25 + multiplier * 0.03 });
+
       if (renderer3D) {
-        renderer3D.spawnEatSparks(nextHead.x, nextHead.y);
+        renderer3D.spawnEatSparks(nextHead.x, nextHead.y, false);
       }
-      score += 10;
-      if (score > highScore) {
-        highScore = score;
-        saveHighScore(highScore);
-      }
-      if (!recordCelebrated && recordToBeat > 0 && score >= recordToBeat) {
-        recordCelebrated = true;
-        triggerRecordCelebration();
-      }
-      if (score > 50 && currentWallIntervalMs !== WALL_INTERVAL_FAST_MS) {
-        currentWallIntervalMs = WALL_INTERVAL_FAST_MS;
-        if (wallTimer !== null) {
-          window.clearInterval(wallTimer);
-        }
-        wallTimer = window.setInterval(spawnDynamicWall, WALL_INTERVAL_FAST_MS);
-      }
-      updateScoreUI();
+
+      const popupLabel = multiplier > 1 ? "+" + points + " (x" + multiplier + ")" : "+" + points;
+      spawnFloatingText(nextHead.x, nextHead.y, popupLabel, multiplier > 1 ? "combo" : "");
+      calmMusic.playEatSound(multiplier);
+
+      checkHighScoreAndWallRate();
+      updateScoreUI(true);
+      updateComboUI(now);
       placeFood();
-      triggerHalay();
+
+      if (foodsEaten % BONUS_FOOD_INTERVAL === 0 && !bonusFood) {
+        spawnBonusFood(now);
+      }
+
+      triggerHalay(multiplier >= 3);
     } else {
       snake.pop();
+    }
+
+    if (ateBonus) {
+      const multiplier = now < comboExpiresAt ? Math.min(MAX_COMBO_MULTIPLIER, comboCount) : 1;
+      const bonusPoints = 30 + (multiplier > 1 ? (multiplier - 1) * 10 : 0);
+      score += bonusPoints;
+      bonusFood = null;
+      eatPulses.push({ startedAt: now, strength: 0.36 });
+
+      if (renderer3D) {
+        renderer3D.spawnEatSparks(nextHead.x, nextHead.y, true);
+        for (let w = 0; w < dynamicWalls.length; w += 1) {
+          renderer3D.spawnWallCollapseSparks(dynamicWalls[w].x, dynamicWalls[w].z);
+        }
+      }
+
+      dynamicWalls = [];
+      pendingWalls = [];
+
+      spawnFloatingText(nextHead.x, nextHead.y, "Altın Vaha! +" + bonusPoints, "bonus");
+      calmMusic.playBonusSound();
+      checkHighScoreAndWallRate();
+      updateScoreUI(true);
+      triggerHalay(true);
     }
   }
 
   function renderLoop(timeMs) {
+    if (status === "playing") {
+      updateComboUI(Date.now());
+    }
     if (renderer3D) {
       renderer3D.render(timeMs);
     }

@@ -20,6 +20,11 @@
           <span class="stat-label">En Yüksek</span>
           <span id="high-score" class="stat-value">0</span>
         </div>
+        <div id="combo-stat" class="stat combo-stat hidden" aria-live="polite">
+          <span class="stat-label">Kombo</span>
+          <span id="combo-value" class="stat-value">x1</span>
+          <div class="combo-track"><div id="combo-bar" class="combo-bar"></div></div>
+        </div>
         <button id="music-toggle" type="button" class="music-btn" aria-pressed="false">
           Müzik: Açık
         </button>
@@ -30,6 +35,8 @@
       <div class="board-wrapper">
         <canvas id="game-canvas" width="580" height="500" aria-label="3 boyutlu yılan oyun tahtası"></canvas>
 
+        <div id="floating-texts" class="floating-texts" aria-hidden="true"></div>
+
         <div id="record-toast" class="record-toast hidden" aria-live="polite">
           Tebrikler! En Yüksek Rekor!
         </div>
@@ -38,6 +45,7 @@
           <div class="overlay-card">
             <h2 id="overlay-title">Hazır mısın?</h2>
             <p id="overlay-score" class="overlay-score hidden"></p>
+            <div id="overlay-stats" class="overlay-stats hidden"></div>
             <p id="overlay-hint" class="overlay-hint">
               Başlamak için bir ok tuşuna veya Boşluk tuşuna basın.
             </p>
