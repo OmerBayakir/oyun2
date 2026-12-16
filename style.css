@@ -147,13 +147,13 @@ body {
   height: 500px;
   border-radius: 20px;
   overflow: hidden;
-  border: 1px solid rgba(110, 231, 183, 0.32);
+  border: 1px solid rgba(251, 191, 36, 0.32);
   box-shadow:
     0 28px 65px rgba(0, 0, 0, 0.68),
-    0 0 48px rgba(16, 185, 129, 0.16),
+    0 0 48px rgba(245, 158, 11, 0.14),
     inset 0 1px 0 rgba(255, 255, 255, 0.12);
   background:
-    radial-gradient(circle at 50% 30%, rgba(20, 83, 75, 0.42) 0%, rgba(6, 16, 24, 0.96) 72%);
+    radial-gradient(circle at 50% 30%, rgba(120, 83, 42, 0.38) 0%, rgba(12, 16, 22, 0.96) 75%);
 }
 
 #game-canvas {

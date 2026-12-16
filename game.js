@@ -4,7 +4,10 @@
   const GRID_SIZE = 40;
   const TICK_MS = 110;
   const HALAY_DURATION_MS = 1800;
-  const WALL_INTERVAL_MS = 10000;
+  const WALL_INTERVAL_NORMAL_MS = 9000;
+  const WALL_INTERVAL_FAST_MS = 3500;
+  const WALL_LIFETIME_MS = 4000;
+  const SAND_TRACK_LIFETIME_MS = 2400;
   const MAX_DYNAMIC_WALL_CELLS = 42;
   const HIGH_SCORE_KEY = "yilan_oyunu_en_yuksek_puan";
 
@@ -510,6 +513,24 @@
       };
     }
 
+    function spawnSandStepParticles(gx, gz) {
+      const pos = gridToWorld(gx, gz);
+      for (let i = 0; i < 2; i += 1) {
+        sparks3D.push({
+          x: pos.x + (Math.random() - 0.5) * 0.45,
+          y: 0.1,
+          z: pos.z + (Math.random() - 0.5) * 0.45,
+          vx: (Math.random() - 0.5) * 0.045,
+          vy: 0.04 + Math.random() * 0.045,
+          vz: (Math.random() - 0.5) * 0.045,
+          life: 0,
+          maxLife: 14 + Math.floor(Math.random() * 8),
+          size: 0.14,
+          color: [0.88, 0.75, 0.5]
+        });
+      }
+    }
+
     function spawnEatSparks(gx, gz) {
       const pos = gridToWorld(gx, gz);
       for (let i = 0; i < 14; i += 1) {
@@ -524,6 +545,7 @@
           vz: Math.sin(angle) * speed,
           life: 0,
           maxLife: 24 + Math.floor(Math.random() * 10),
+          size: 0.22,
           color: i % 2 === 0 ? [1.0, 0.65, 0.15] : [0.3, 0.95, 0.7]
         });
       }
@@ -550,99 +572,126 @@
       gl.uniformMatrix4fv(loc.uView, false, activeView);
       gl.uniform3fv(loc.uCameraPos, cameraPos);
 
-      // 3B Tahta Zemini, Alt Taban ve Dama Karoları
+      const now = Date.now();
+
+      // 3B Kum Tahta Zemini, Alt Taban ve Doğal Kum Karoları
       drawMesh(
         cubeMesh,
         mat4Model(0, -0.58, 0, GRID_SIZE + 1.5, 0.3, GRID_SIZE + 1.5, 0),
-        [0.02, 0.05, 0.08],
+        [0.24, 0.16, 0.09],
         [0, 0, 0],
-        16,
+        10,
         1.0
       );
       drawMesh(
         cubeMesh,
         mat4Model(0, -0.22, 0, GRID_SIZE + 0.5, 0.44, GRID_SIZE + 0.5, 0),
-        [0.03, 0.08, 0.11],
+        [0.48, 0.35, 0.2],
         [0, 0, 0],
-        24,
+        8,
         1.0
       );
 
       drawMesh(
         boardTiles.even,
         mat4Model(0, 0, 0, 1, 1, 1, 0),
-        [0.06, 0.16, 0.18],
-        [0.0, 0.02, 0.02],
-        28,
+        [0.78, 0.64, 0.42],
+        [0.03, 0.02, 0.01],
+        8,
         1.0
       );
       drawMesh(
         boardTiles.odd,
         mat4Model(0, 0, 0, 1, 1, 1, 0),
-        [0.04, 0.11, 0.13],
-        [0.0, 0.01, 0.015],
-        20,
+        [0.72, 0.58, 0.37],
+        [0.02, 0.015, 0.008],
+        6,
         1.0
       );
 
-      // 3B Yükseltilmiş Çerçeve Duvarları ve Köşe Sütunları
-      const wallColor = [0.09, 0.38, 0.34];
-      const wallEmissive = [0.02, 0.08, 0.07];
+      // 3B Yükseltilmiş Kumtaşı Çerçeve Duvarları ve Köşe Sütunları
+      const wallColor = [0.54, 0.37, 0.22];
+      const wallEmissive = [0.04, 0.02, 0.01];
       const wallOffset = GRID_SIZE / 2 + 0.35;
-      drawMesh(cubeMesh, mat4Model(0, 0.35, -wallOffset, GRID_SIZE + 1.4, 0.85, 0.7, 0), wallColor, wallEmissive, 48, 1.0);
-      drawMesh(cubeMesh, mat4Model(0, 0.35, wallOffset, GRID_SIZE + 1.4, 0.85, 0.7, 0), wallColor, wallEmissive, 48, 1.0);
-      drawMesh(cubeMesh, mat4Model(-wallOffset, 0.35, 0, 0.7, 0.85, GRID_SIZE, 0), wallColor, wallEmissive, 48, 1.0);
-      drawMesh(cubeMesh, mat4Model(wallOffset, 0.35, 0, 0.7, 0.85, GRID_SIZE, 0), wallColor, wallEmissive, 48, 1.0);
+      drawMesh(cubeMesh, mat4Model(0, 0.35, -wallOffset, GRID_SIZE + 1.4, 0.85, 0.7, 0), wallColor, wallEmissive, 18, 1.0);
+      drawMesh(cubeMesh, mat4Model(0, 0.35, wallOffset, GRID_SIZE + 1.4, 0.85, 0.7, 0), wallColor, wallEmissive, 18, 1.0);
+      drawMesh(cubeMesh, mat4Model(-wallOffset, 0.35, 0, 0.7, 0.85, GRID_SIZE, 0), wallColor, wallEmissive, 18, 1.0);
+      drawMesh(cubeMesh, mat4Model(wallOffset, 0.35, 0, 0.7, 0.85, GRID_SIZE, 0), wallColor, wallEmissive, 18, 1.0);
 
-      const pillarColor = [0.18, 0.78, 0.66];
-      const pillarEmissive = [0.04, 0.22, 0.18];
+      const pillarColor = [0.78, 0.58, 0.32];
+      const pillarEmissive = [0.08, 0.05, 0.02];
       [
         [-wallOffset, -wallOffset],
         [wallOffset, -wallOffset],
         [-wallOffset, wallOffset],
         [wallOffset, wallOffset]
       ].forEach(function (corner) {
-        drawMesh(cubeMesh, mat4Model(corner[0], 0.65, corner[1], 1.05, 1.35, 1.05, 0), pillarColor, pillarEmissive, 64, 1.0);
+        drawMesh(cubeMesh, mat4Model(corner[0], 0.65, corner[1], 1.05, 1.35, 1.05, 0), pillarColor, pillarEmissive, 28, 1.0);
       });
 
-      // Izgara Çizgileri
+      // İnce Kum Izgara Çizgileri
       bindMeshBuffers(gridMesh);
       gl.uniformMatrix4fv(loc.uModel, false, mat4Model(0, 0, 0, 1, 1, 1, 0));
-      gl.uniform3fv(loc.uColor, [0.16, 0.42, 0.39]);
-      gl.uniform3fv(loc.uEmissive, [0.02, 0.08, 0.07]);
-      gl.uniform1f(loc.uShininess, 8);
+      gl.uniform3fv(loc.uColor, [0.52, 0.4, 0.24]);
+      gl.uniform3fv(loc.uEmissive, [0.01, 0.01, 0.0]);
+      gl.uniform1f(loc.uShininess, 4);
       gl.uniform1f(loc.uAlpha, 0.22);
       gl.drawArrays(gl.LINES, 0, gridMesh.count);
 
-      // Oyun İçi Dinamik Satır/Sütun Duvarları
+      // Kumdaki Yılan İzleri
+      for (let tIdx = 0; tIdx < sandTracks.length; tIdx += 1) {
+        const track = sandTracks[tIdx];
+        const ageRatio = (now - track.createdAt) / SAND_TRACK_LIFETIME_MS;
+        if (ageRatio >= 1) {
+          continue;
+        }
+        const tPos = gridToWorld(track.x, track.z);
+        const alpha = 0.42 * (1 - ageRatio);
+        drawMesh(
+          cubeMesh,
+          mat4Model(tPos.x, 0.012, tPos.z, 0.62, 0.014, 0.62, 0),
+          [0.48, 0.36, 0.21],
+          [0, 0, 0],
+          4,
+          alpha
+        );
+      }
+
+      // Oyun İçi Dinamik Satır/Sütun Duvarları (4 sn sonra kumun içine batar)
       for (let w = 0; w < dynamicWalls.length; w += 1) {
         const wall = dynamicWalls[w];
+        const elapsed = now - wall.createdAt;
+        if (elapsed >= WALL_LIFETIME_MS) {
+          continue;
+        }
         const wPos = gridToWorld(wall.x, wall.z);
-        const age = Math.min(1, (timeMs - wall.createdAt) / 300);
-        const h = 0.96 * (0.2 + 0.8 * age);
+        const rise = Math.min(1, elapsed / 260);
+        const remaining = WALL_LIFETIME_MS - elapsed;
+        const sink = remaining < 400 ? Math.max(0.05, remaining / 400) : 1;
+        const h = 0.96 * (0.2 + 0.8 * rise) * sink;
 
         drawMesh(
           cubeMesh,
           mat4Model(wPos.x + 0.05, 0.014, wPos.z + 0.05, 0.9, 0.01, 0.9, 0),
-          [0.01, 0.02, 0.03],
+          [0.24, 0.16, 0.08],
           [0, 0, 0],
           4,
-          0.42
+          0.42 * sink
         );
         drawMesh(
           cubeMesh,
           mat4Model(wPos.x, h / 2, wPos.z, 0.88, h, 0.88, 0),
-          [0.72, 0.24, 0.28],
-          [0.18, 0.04, 0.06],
-          44,
+          [0.64, 0.26, 0.2],
+          [0.14, 0.04, 0.03],
+          32,
           1.0
         );
         drawMesh(
           cubeMesh,
           mat4Model(wPos.x, h + 0.04, wPos.z, 0.62, 0.08, 0.62, 0),
-          [0.98, 0.56, 0.32],
-          [0.25, 0.1, 0.04],
-          60,
+          [0.95, 0.48, 0.24],
+          [0.22, 0.08, 0.02],
+          52,
           1.0
         );
       }
@@ -717,20 +766,21 @@
         }
       }
 
-      // 3B Yem Parçacıkları
+      // 3B Yem ve Kum Parçacıkları
       sparks3D = sparks3D.filter(function (sp) {
         sp.life += 1;
         sp.x += sp.vx;
         sp.y += sp.vy;
         sp.z += sp.vz;
-        sp.vy -= 0.012;
+        sp.vy -= 0.01;
         const alpha = Math.max(0, 1 - sp.life / sp.maxLife);
+        const pSize = sp.size || 0.22;
         drawMesh(
           cubeMesh,
-          mat4Model(sp.x, Math.max(0.1, sp.y), sp.z, 0.22, 0.22, 0.22, sp.life * 0.2),
+          mat4Model(sp.x, Math.max(0.08, sp.y), sp.z, pSize, pSize, pSize, sp.life * 0.2),
           sp.color,
-          [sp.color[0] * 0.4, sp.color[1] * 0.4, sp.color[2] * 0.4],
-          32,
+          [sp.color[0] * 0.3, sp.color[1] * 0.3, sp.color[2] * 0.3],
+          24,
           alpha
         );
         return sp.life < sp.maxLife;
@@ -740,12 +790,15 @@
     return {
       render: render,
       spawnEatSparks: spawnEatSparks,
+      spawnSandStepParticles: spawnSandStepParticles,
       triggerShake: triggerShake
     };
   })();
 
   let snake = [];
   let dynamicWalls = [];
+  let sandTracks = [];
+  let currentWallIntervalMs = WALL_INTERVAL_NORMAL_MS;
   let direction = { x: 1, y: 0 };
   let directionQueue = [];
   let food = { x: 30, y: 20 };
@@ -786,6 +839,8 @@
       { x: 18, y: 20 }
     ];
     dynamicWalls = [];
+    sandTracks = [];
+    currentWallIntervalMs = WALL_INTERVAL_NORMAL_MS;
     direction = { x: 1, y: 0 };
     directionQueue = [];
     score = 0;
@@ -795,6 +850,15 @@
     updateScoreUI();
     placeFood();
     hideHalay();
+  }
+
+  function pruneExpiredState(now) {
+    dynamicWalls = dynamicWalls.filter(function (w) {
+      return now - w.createdAt < WALL_LIFETIME_MS;
+    });
+    sandTracks = sandTracks.filter(function (t) {
+      return now - t.createdAt < SAND_TRACK_LIFETIME_MS;
+    });
   }
 
   function isWallAt(x, z) {
@@ -811,7 +875,8 @@
     const head = snake[0];
     const isRow = Math.random() < 0.5;
     const length = 4 + Math.floor(Math.random() * 4); // 4-7 blokluk duvar
-    const now = window.performance ? window.performance.now() : Date.now();
+    const now = Date.now();
+    pruneExpiredState(now);
 
     for (let attempt = 0; attempt < 20; attempt += 1) {
       const fixedCoord = 2 + Math.floor(Math.random() * (GRID_SIZE - 4));
@@ -988,7 +1053,8 @@
     if (wallTimer !== null) {
       window.clearInterval(wallTimer);
     }
-    wallTimer = window.setInterval(spawnDynamicWall, WALL_INTERVAL_MS);
+    currentWallIntervalMs = score > 50 ? WALL_INTERVAL_FAST_MS : WALL_INTERVAL_NORMAL_MS;
+    wallTimer = window.setInterval(spawnDynamicWall, currentWallIntervalMs);
   }
 
   function endGame() {
@@ -1024,6 +1090,9 @@
       return;
     }
 
+    const now = Date.now();
+    pruneExpiredState(now);
+
     if (directionQueue.length > 0) {
       direction = directionQueue.shift();
     }
@@ -1058,6 +1127,10 @@
 
     snake.unshift(nextHead);
 
+    if (renderer3D) {
+      renderer3D.spawnSandStepParticles(nextHead.x, nextHead.y);
+    }
+
     if (ateFood) {
       if (renderer3D) {
         renderer3D.spawnEatSparks(nextHead.x, nextHead.y);
@@ -1071,11 +1144,19 @@
         recordCelebrated = true;
         triggerRecordCelebration();
       }
+      if (score > 50 && currentWallIntervalMs !== WALL_INTERVAL_FAST_MS) {
+        currentWallIntervalMs = WALL_INTERVAL_FAST_MS;
+        if (wallTimer !== null) {
+          window.clearInterval(wallTimer);
+        }
+        wallTimer = window.setInterval(spawnDynamicWall, WALL_INTERVAL_FAST_MS);
+      }
       updateScoreUI();
       placeFood();
       triggerHalay();
     } else {
-      snake.pop();
+      const tail = snake.pop();
+      sandTracks.push({ x: tail.x, z: tail.y, createdAt: now });
     }
   }
 
