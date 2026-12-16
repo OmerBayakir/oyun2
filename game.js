@@ -7,7 +7,6 @@
   const WALL_INTERVAL_NORMAL_MS = 9000;
   const WALL_INTERVAL_FAST_MS = 3500;
   const WALL_LIFETIME_MS = 4000;
-  const SAND_TRACK_LIFETIME_MS = 2400;
   const MAX_DYNAMIC_WALL_CELLS = 42;
   const HIGH_SCORE_KEY = "yilan_oyunu_en_yuksek_puan";
 
@@ -199,17 +198,61 @@
       "uniform vec3 uCameraPos;",
       "uniform float uShininess;",
       "uniform float uAlpha;",
+      "uniform float uIsSand;",
+      "uniform sampler2D uTrailTex;",
+      "float hash21(vec2 p) {",
+      "  p = fract(p * vec2(123.34, 456.21));",
+      "  p += dot(p, p + 45.32);",
+      "  return fract(p.x * p.y);",
+      "}",
       "void main() {",
       "  vec3 N = normalize(vNormal);",
-      "  vec3 L1 = normalize(vec3(0.45, 0.9, 0.55));",
+      "  vec3 baseColor = uColor;",
+      "  vec3 extraEmissive = uEmissive;",
+      "  float shine = uShininess;",
+      "  if (uIsSand > 0.5) {",
+      "    float ripple = sin(vWorldPos.x * 2.5 + vWorldPos.z * 1.9 + sin(vWorldPos.z * 0.35) * 1.6) * 0.5 + 0.5;",
+      "    float grain = hash21(floor(vWorldPos.xz * 22.0));",
+      "    float fineGrain = hash21(floor(vWorldPos.xz * 48.0));",
+      "    float sparkle = step(0.988, fineGrain) * 0.22;",
+      "    vec3 sandLight = vec3(0.89, 0.74, 0.46);",
+      "    vec3 sandMid = vec3(0.79, 0.62, 0.36);",
+      "    vec3 sandDark = vec3(0.67, 0.50, 0.28);",
+      "    baseColor = mix(sandMid, sandLight, ripple * 0.65 + grain * 0.25);",
+      "    baseColor = mix(baseColor, sandDark, (1.0 - ripple) * 0.22 + (1.0 - fineGrain) * 0.1);",
+      "    baseColor += vec3(sparkle);",
+      "    N = normalize(N + vec3((grain - 0.5) * 0.08, 0.0, (fineGrain - 0.5) * 0.08));",
+      "    if (abs(vWorldPos.x) <= 20.0 && abs(vWorldPos.z) <= 20.0) {",
+      "      vec2 uv = (vWorldPos.xz + 20.0) / 40.0;",
+      "      float eps = 1.0 / 256.0;",
+      "      float tC = texture2D(uTrailTex, uv).r;",
+      "      float tL = texture2D(uTrailTex, clamp(uv - vec2(eps, 0.0), 0.0, 1.0)).r;",
+      "      float tR = texture2D(uTrailTex, clamp(uv + vec2(eps, 0.0), 0.0, 1.0)).r;",
+      "      float tU = texture2D(uTrailTex, clamp(uv - vec2(0.0, eps), 0.0, 1.0)).r;",
+      "      float tD = texture2D(uTrailTex, clamp(uv + vec2(0.0, eps), 0.0, 1.0)).r;",
+      "      float gx = (tR - tL) * 3.4;",
+      "      float gz = (tD - tU) * 3.4;",
+      "      N = normalize(N + vec3(-gx, 0.0, -gz));",
+      "      float ridge = smoothstep(0.03, 0.28, tC) * (1.0 - smoothstep(0.32, 0.72, tC));",
+      "      float groove = smoothstep(0.22, 0.85, tC);",
+      "      baseColor = mix(baseColor, sandLight * 1.06, ridge * 0.5);",
+      "      baseColor = mix(baseColor, vec3(0.49, 0.35, 0.18), groove * 0.62);",
+      "      vec2 cellFract = abs(fract(vWorldPos.xz) - 0.5);",
+      "      float cellMark = smoothstep(0.46, 0.5, max(cellFract.x, cellFract.y));",
+      "      baseColor = mix(baseColor, sandDark * 0.92, cellMark * 0.12);",
+      "    } else {",
+      "      baseColor = mix(baseColor, vec3(0.64, 0.47, 0.27), 0.28);",
+      "    }",
+      "  }",
+      "  vec3 L1 = normalize(vec3(0.55, 0.85, 0.45));",
       "  vec3 L2 = normalize(vec3(-0.6, 0.4, -0.5));",
       "  vec3 V = normalize(uCameraPos - vWorldPos);",
       "  float diff1 = max(dot(N, L1), 0.0);",
-      "  float diff2 = max(dot(N, L2), 0.0) * 0.35;",
+      "  float diff2 = max(dot(N, L2), 0.0) * 0.32;",
       "  vec3 H = normalize(L1 + V);",
-      "  float spec = pow(max(dot(N, H), 0.0), uShininess) * 0.38;",
-      "  vec3 ambient = uColor * 0.38;",
-      "  vec3 lit = ambient + uColor * (diff1 * 0.72 + diff2) + vec3(spec) + uEmissive;",
+      "  float spec = pow(max(dot(N, H), 0.0), shine) * (uIsSand > 0.5 ? 0.12 : 0.38);",
+      "  vec3 ambient = baseColor * 0.42;",
+      "  vec3 lit = ambient + baseColor * (diff1 * 0.72 + diff2) + vec3(spec) + extraEmissive;",
       "  gl_FragColor = vec4(lit, uAlpha);",
       "}"
     ].join("\n");
@@ -237,7 +280,9 @@
       uEmissive: gl.getUniformLocation(program, "uEmissive"),
       uCameraPos: gl.getUniformLocation(program, "uCameraPos"),
       uShininess: gl.getUniformLocation(program, "uShininess"),
-      uAlpha: gl.getUniformLocation(program, "uAlpha")
+      uAlpha: gl.getUniformLocation(program, "uAlpha"),
+      uIsSand: gl.getUniformLocation(program, "uIsSand"),
+      uTrailTex: gl.getUniformLocation(program, "uTrailTex")
     };
 
     function createCubeMesh() {
@@ -319,29 +364,6 @@
       return uploadMesh(new Float32Array(pos), new Float32Array(norm), new Uint16Array(idx));
     }
 
-    function createGridMesh(size) {
-      const half = size / 2;
-      const pos = [];
-      const norm = [];
-      for (let i = 0; i <= size; i += 1) {
-        const p = -half + i;
-        pos.push(p, 0.015, -half, p, 0.015, half);
-        pos.push(-half, 0.015, p, half, 0.015, p);
-        for (let k = 0; k < 4; k += 1) {
-          norm.push(0, 1, 0);
-        }
-      }
-      const posBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(pos), gl.STATIC_DRAW);
-
-      const normBuf = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, normBuf);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(norm), gl.STATIC_DRAW);
-
-      return { posBuf: posBuf, normBuf: normBuf, count: pos.length / 3 };
-    }
-
     function uploadMesh(positions, normals, indices) {
       const posBuf = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
@@ -408,61 +430,152 @@
       ]);
     }
 
-    function createCheckerboardMeshes(size) {
-      const half = size / 2;
-      const posA = [];
-      const normA = [];
-      const idxA = [];
-      const posB = [];
-      const normB = [];
-      const idxB = [];
+    function sandElevation(x, z) {
+      const ax = Math.max(0, Math.abs(x) - 20.0);
+      const az = Math.max(0, Math.abs(z) - 20.0);
+      const edgeDist = Math.hypot(ax, az);
+      const outerDune = edgeDist > 0 ? Math.min(2.2, Math.pow(edgeDist, 1.15) * 0.24) : 0;
+      const ripples =
+        Math.sin(x * 0.24 + z * 0.18) * 0.08 +
+        Math.cos(z * 0.31 - x * 0.14) * 0.05;
+      return ripples * (edgeDist > 0 ? 1.8 : 0.75) + outerDune;
+    }
 
-      let countA = 0;
-      let countB = 0;
+    function createDesertSandMesh(extent, subdiv) {
+      const pos = [];
+      const norm = [];
+      const idx = [];
+      const step = (extent * 2) / subdiv;
+      const eps = 0.25;
 
-      for (let z = 0; z < size; z += 1) {
-        for (let x = 0; x < size; x += 1) {
-          const x0 = x - half + 0.03;
-          const x1 = x - half + 0.97;
-          const z0 = z - half + 0.03;
-          const z1 = z - half + 0.97;
-          const y = 0.005;
+      for (let iz = 0; iz <= subdiv; iz += 1) {
+        const z = -extent + iz * step;
+        for (let ix = 0; ix <= subdiv; ix += 1) {
+          const x = -extent + ix * step;
+          const y = sandElevation(x, z);
+          const dx = (sandElevation(x + eps, z) - sandElevation(x - eps, z)) / (2 * eps);
+          const dz = (sandElevation(x, z + eps) - sandElevation(x, z - eps)) / (2 * eps);
+          let nx = -dx;
+          let ny = 1.0;
+          let nz = -dz;
+          const nLen = Math.hypot(nx, ny, nz) || 1;
+          nx /= nLen;
+          ny /= nLen;
+          nz /= nLen;
 
-          const isEven = (x + z) % 2 === 0;
-          const pos = isEven ? posA : posB;
-          const norm = isEven ? normA : normB;
-          const idx = isEven ? idxA : idxB;
-          const base = isEven ? countA : countB;
-
-          pos.push(
-            x0, y, z0,
-            x1, y, z0,
-            x1, y, z1,
-            x0, y, z1
-          );
-          for (let k = 0; k < 4; k += 1) {
-            norm.push(0, 1, 0);
-          }
-          idx.push(base, base + 2, base + 1, base, base + 3, base + 2);
-
-          if (isEven) {
-            countA += 4;
-          } else {
-            countB += 4;
-          }
+          pos.push(x, y, z);
+          norm.push(nx, ny, nz);
         }
       }
 
-      return {
-        even: uploadMesh(new Float32Array(posA), new Float32Array(normA), new Uint16Array(idxA)),
-        odd: uploadMesh(new Float32Array(posB), new Float32Array(normB), new Uint16Array(idxB))
-      };
+      const row = subdiv + 1;
+      for (let iz = 0; iz < subdiv; iz += 1) {
+        for (let ix = 0; ix < subdiv; ix += 1) {
+          const a = iz * row + ix;
+          const b = a + 1;
+          const c = a + row;
+          const d = c + 1;
+          idx.push(a, c, b, b, c, d);
+        }
+      }
+
+      return uploadMesh(new Float32Array(pos), new Float32Array(norm), new Uint16Array(idx));
+    }
+
+    const TRAIL_RES = 256;
+    const trailBytes = new Uint8Array(TRAIL_RES * TRAIL_RES * 4);
+    const trailTex = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, trailTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, TRAIL_RES, TRAIL_RES, 0, gl.RGBA, gl.UNSIGNED_BYTE, trailBytes);
+
+    let trailDirty = false;
+    let lastTrailFadeAt = Date.now();
+
+    function clearSandTrail() {
+      trailBytes.fill(0);
+      trailDirty = true;
+    }
+
+    function stampSandPoint(gx, gz) {
+      const cx = ((gx + 0.5) / GRID_SIZE) * TRAIL_RES;
+      const cz = ((gz + 0.5) / GRID_SIZE) * TRAIL_RES;
+      const radius = 4.3;
+      const rInt = Math.ceil(radius);
+
+      for (let dz = -rInt; dz <= rInt; dz += 1) {
+        const py = Math.floor(cz + dz);
+        if (py < 0 || py >= TRAIL_RES) {
+          continue;
+        }
+        for (let dx = -rInt; dx <= rInt; dx += 1) {
+          const px = Math.floor(cx + dx);
+          if (px < 0 || px >= TRAIL_RES) {
+            continue;
+          }
+          const dist = Math.hypot(px + 0.5 - cx, py + 0.5 - cz);
+          if (dist <= radius) {
+            const falloff = Math.cos((dist / radius) * (Math.PI * 0.5));
+            const val = Math.min(255, Math.round(falloff * falloff * 255));
+            const idx = (py * TRAIL_RES + px) * 4;
+            if (val > trailBytes[idx]) {
+              trailBytes[idx] = val;
+              trailBytes[idx + 1] = val;
+              trailBytes[idx + 2] = val;
+              trailBytes[idx + 3] = 255;
+            }
+          }
+        }
+      }
+      trailDirty = true;
+    }
+
+    function stampSandTrail(fromX, fromZ, toX, toZ) {
+      const steps = 6;
+      for (let i = 0; i <= steps; i += 1) {
+        const t = i / steps;
+        stampSandPoint(fromX + (toX - fromX) * t, fromZ + (toZ - fromZ) * t);
+      }
+    }
+
+    function fadeSandTrail(now) {
+      if (now - lastTrailFadeAt < 220) {
+        return;
+      }
+      lastTrailFadeAt = now;
+      let changed = false;
+      for (let i = 0; i < trailBytes.length; i += 4) {
+        if (trailBytes[i] > 0) {
+          const next = Math.max(0, trailBytes[i] - 1);
+          trailBytes[i] = next;
+          trailBytes[i + 1] = next;
+          trailBytes[i + 2] = next;
+          changed = true;
+        }
+      }
+      if (changed) {
+        trailDirty = true;
+      }
     }
 
     const cubeMesh = createCubeMesh();
     const gemMesh = createOctahedronMesh();
-    const gridMesh = createGridMesh(GRID_SIZE);
-    const boardTiles = createCheckerboardMeshes(GRID_SIZE);
+    const desertSandMesh = createDesertSandMesh(34, 112);
+
+    const desertProps = [
+      { type: "rock", x: -23.0, z: -16.5, s: [1.6, 0.9, 1.3], r: 0.4 },
+      { type: "rock", x: 23.2, z: -13.0, s: [1.9, 1.1, 1.4], r: 1.1 },
+      { type: "rock", x: -22.8, z: 12.0, s: [1.5, 0.8, 1.7], r: 0.7 },
+      { type: "rock", x: 22.9, z: 14.5, s: [1.7, 1.0, 1.2], r: 2.0 },
+      { type: "cactus", x: -22.4, z: -5.5, h: 2.2 },
+      { type: "cactus", x: 22.5, z: 3.5, h: 2.5 },
+      { type: "cactus", x: -12.0, z: -22.5, h: 2.0 },
+      { type: "cactus", x: 14.5, z: -22.6, h: 2.4 }
+    ];
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const displayW = canvas.width;
@@ -492,7 +605,7 @@
       gl.enableVertexAttribArray(loc.aNormal);
     }
 
-    function drawMesh(mesh, model, color, emissive, shininess, alpha) {
+    function drawMesh(mesh, model, color, emissive, shininess, alpha, isSand) {
       bindMeshBuffers(mesh);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.idxBuf);
 
@@ -501,6 +614,7 @@
       gl.uniform3fv(loc.uEmissive, emissive);
       gl.uniform1f(loc.uShininess, shininess);
       gl.uniform1f(loc.uAlpha, alpha);
+      gl.uniform1f(loc.uIsSand, isSand ? 1.0 : 0.0);
 
       gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
     }
@@ -573,91 +687,77 @@
       gl.uniform3fv(loc.uCameraPos, cameraPos);
 
       const now = Date.now();
+      fadeSandTrail(now);
+      if (trailDirty) {
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, trailTex);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, TRAIL_RES, TRAIL_RES, gl.RGBA, gl.UNSIGNED_BYTE, trailBytes);
+        trailDirty = false;
+      }
+      gl.uniform1i(loc.uTrailTex, 0);
 
-      // 3B Kum Tahta Zemini, Alt Taban ve Doğal Kum Karoları
+      // Sürekli Çöl Kumu Zemini ve Kum Tepeleri (İz Dokusu Shader ile)
       drawMesh(
-        cubeMesh,
-        mat4Model(0, -0.58, 0, GRID_SIZE + 1.5, 0.3, GRID_SIZE + 1.5, 0),
-        [0.24, 0.16, 0.09],
-        [0, 0, 0],
-        10,
-        1.0
-      );
-      drawMesh(
-        cubeMesh,
-        mat4Model(0, -0.22, 0, GRID_SIZE + 0.5, 0.44, GRID_SIZE + 0.5, 0),
-        [0.48, 0.35, 0.2],
-        [0, 0, 0],
-        8,
-        1.0
-      );
-
-      drawMesh(
-        boardTiles.even,
+        desertSandMesh,
         mat4Model(0, 0, 0, 1, 1, 1, 0),
-        [0.78, 0.64, 0.42],
-        [0.03, 0.02, 0.01],
-        8,
-        1.0
-      );
-      drawMesh(
-        boardTiles.odd,
-        mat4Model(0, 0, 0, 1, 1, 1, 0),
-        [0.72, 0.58, 0.37],
-        [0.02, 0.015, 0.008],
+        [0.8, 0.64, 0.38],
+        [0.02, 0.015, 0.005],
         6,
-        1.0
+        1.0,
+        true
       );
 
-      // 3B Yükseltilmiş Kumtaşı Çerçeve Duvarları ve Köşe Sütunları
-      const wallColor = [0.54, 0.37, 0.22];
-      const wallEmissive = [0.04, 0.02, 0.01];
-      const wallOffset = GRID_SIZE / 2 + 0.35;
-      drawMesh(cubeMesh, mat4Model(0, 0.35, -wallOffset, GRID_SIZE + 1.4, 0.85, 0.7, 0), wallColor, wallEmissive, 18, 1.0);
-      drawMesh(cubeMesh, mat4Model(0, 0.35, wallOffset, GRID_SIZE + 1.4, 0.85, 0.7, 0), wallColor, wallEmissive, 18, 1.0);
-      drawMesh(cubeMesh, mat4Model(-wallOffset, 0.35, 0, 0.7, 0.85, GRID_SIZE, 0), wallColor, wallEmissive, 18, 1.0);
-      drawMesh(cubeMesh, mat4Model(wallOffset, 0.35, 0, 0.7, 0.85, GRID_SIZE, 0), wallColor, wallEmissive, 18, 1.0);
+      // Çöl Sınır İşaretleri (Düşük kumtaşı sınır çıkıntıları)
+      const rimColor = [0.56, 0.39, 0.22];
+      const rimEmissive = [0.03, 0.015, 0.005];
+      const wallOffset = GRID_SIZE / 2 + 0.3;
+      drawMesh(cubeMesh, mat4Model(0, 0.22, -wallOffset, GRID_SIZE + 0.8, 0.46, 0.48, 0), rimColor, rimEmissive, 12, 1.0);
+      drawMesh(cubeMesh, mat4Model(0, 0.22, wallOffset, GRID_SIZE + 0.8, 0.46, 0.48, 0), rimColor, rimEmissive, 12, 1.0);
+      drawMesh(cubeMesh, mat4Model(-wallOffset, 0.22, 0, 0.48, 0.46, GRID_SIZE, 0), rimColor, rimEmissive, 12, 1.0);
+      drawMesh(cubeMesh, mat4Model(wallOffset, 0.22, 0, 0.48, 0.46, GRID_SIZE, 0), rimColor, rimEmissive, 12, 1.0);
 
-      const pillarColor = [0.78, 0.58, 0.32];
-      const pillarEmissive = [0.08, 0.05, 0.02];
-      [
-        [-wallOffset, -wallOffset],
-        [wallOffset, -wallOffset],
-        [-wallOffset, wallOffset],
-        [wallOffset, wallOffset]
-      ].forEach(function (corner) {
-        drawMesh(cubeMesh, mat4Model(corner[0], 0.65, corner[1], 1.05, 1.35, 1.05, 0), pillarColor, pillarEmissive, 28, 1.0);
-      });
-
-      // İnce Kum Izgara Çizgileri
-      bindMeshBuffers(gridMesh);
-      gl.uniformMatrix4fv(loc.uModel, false, mat4Model(0, 0, 0, 1, 1, 1, 0));
-      gl.uniform3fv(loc.uColor, [0.52, 0.4, 0.24]);
-      gl.uniform3fv(loc.uEmissive, [0.01, 0.01, 0.0]);
-      gl.uniform1f(loc.uShininess, 4);
-      gl.uniform1f(loc.uAlpha, 0.22);
-      gl.drawArrays(gl.LINES, 0, gridMesh.count);
-
-      // Kumdaki Yılan İzleri
-      for (let tIdx = 0; tIdx < sandTracks.length; tIdx += 1) {
-        const track = sandTracks[tIdx];
-        const ageRatio = (now - track.createdAt) / SAND_TRACK_LIFETIME_MS;
-        if (ageRatio >= 1) {
-          continue;
+      // Çöl Kayaları ve Kaktüsler (Oyun alanı dışındaki kum tepelerinde)
+      for (let p = 0; p < desertProps.length; p += 1) {
+        const prop = desertProps[p];
+        const baseY = sandElevation(prop.x, prop.z);
+        if (prop.type === "rock") {
+          drawMesh(
+            cubeMesh,
+            mat4Model(prop.x, baseY + prop.s[1] * 0.35, prop.z, prop.s[0], prop.s[1], prop.s[2], prop.r),
+            [0.54, 0.38, 0.24],
+            [0.02, 0.01, 0.005],
+            10,
+            1.0
+          );
+        } else {
+          drawMesh(
+            cubeMesh,
+            mat4Model(prop.x, baseY + prop.h * 0.45, prop.z, 0.46, prop.h, 0.46, 0.2),
+            [0.16, 0.48, 0.24],
+            [0.01, 0.04, 0.01],
+            16,
+            1.0
+          );
+          drawMesh(
+            cubeMesh,
+            mat4Model(prop.x + 0.42, baseY + prop.h * 0.58, prop.z, 0.42, 0.26, 0.26, 0.2),
+            [0.16, 0.48, 0.24],
+            [0.01, 0.04, 0.01],
+            16,
+            1.0
+          );
+          drawMesh(
+            cubeMesh,
+            mat4Model(prop.x + 0.58, baseY + prop.h * 0.72, prop.z, 0.26, 0.55, 0.26, 0.2),
+            [0.16, 0.48, 0.24],
+            [0.01, 0.04, 0.01],
+            16,
+            1.0
+          );
         }
-        const tPos = gridToWorld(track.x, track.z);
-        const alpha = 0.42 * (1 - ageRatio);
-        drawMesh(
-          cubeMesh,
-          mat4Model(tPos.x, 0.012, tPos.z, 0.62, 0.014, 0.62, 0),
-          [0.48, 0.36, 0.21],
-          [0, 0, 0],
-          4,
-          alpha
-        );
       }
 
-      // Oyun İçi Dinamik Satır/Sütun Duvarları (4 sn sonra kumun içine batar)
+      // Oyun İçi Dinamik Satır/Sütun Kayalık Duvarları (4 sn sonra kumun içine batar)
       for (let w = 0; w < dynamicWalls.length; w += 1) {
         const wall = dynamicWalls[w];
         const elapsed = now - wall.createdAt;
@@ -665,14 +765,15 @@
           continue;
         }
         const wPos = gridToWorld(wall.x, wall.z);
+        const groundY = sandElevation(wPos.x, wPos.z);
         const rise = Math.min(1, elapsed / 260);
         const remaining = WALL_LIFETIME_MS - elapsed;
         const sink = remaining < 400 ? Math.max(0.05, remaining / 400) : 1;
-        const h = 0.96 * (0.2 + 0.8 * rise) * sink;
+        const h = 0.98 * (0.2 + 0.8 * rise) * sink;
 
         drawMesh(
           cubeMesh,
-          mat4Model(wPos.x + 0.05, 0.014, wPos.z + 0.05, 0.9, 0.01, 0.9, 0),
+          mat4Model(wPos.x + 0.06, groundY + 0.015, wPos.z + 0.06, 0.92, 0.01, 0.92, 0),
           [0.24, 0.16, 0.08],
           [0, 0, 0],
           4,
@@ -680,65 +781,66 @@
         );
         drawMesh(
           cubeMesh,
-          mat4Model(wPos.x, h / 2, wPos.z, 0.88, h, 0.88, 0),
-          [0.64, 0.26, 0.2],
-          [0.14, 0.04, 0.03],
-          32,
+          mat4Model(wPos.x, groundY + h / 2 - 0.04, wPos.z, 0.88, h, 0.88, 0),
+          [0.64, 0.27, 0.18],
+          [0.12, 0.04, 0.02],
+          24,
           1.0
         );
         drawMesh(
           cubeMesh,
-          mat4Model(wPos.x, h + 0.04, wPos.z, 0.62, 0.08, 0.62, 0),
-          [0.95, 0.48, 0.24],
+          mat4Model(wPos.x, groundY + h, wPos.z, 0.62, 0.08, 0.62, 0),
+          [0.96, 0.48, 0.22],
           [0.22, 0.08, 0.02],
-          52,
+          48,
           1.0
         );
       }
 
       // Yem (Dönen 3B Kristal, Işıltılı Hücre İşareti ve Gölge)
       const foodPos = gridToWorld(food.x, food.y);
+      const foodGroundY = sandElevation(foodPos.x, foodPos.z);
       const pulse = 0.85 + Math.sin(timeMs * 0.006) * 0.12;
       const bob = Math.sin(timeMs * 0.005) * 0.16;
       const rot = timeMs * 0.0028;
 
       drawMesh(
         cubeMesh,
-        mat4Model(foodPos.x, 0.025, foodPos.z, pulse, 0.03, pulse, 0),
-        [0.98, 0.55, 0.15],
-        [0.35, 0.15, 0.02],
+        mat4Model(foodPos.x, foodGroundY + 0.025, foodPos.z, pulse, 0.03, pulse, 0),
+        [0.98, 0.42, 0.15],
+        [0.35, 0.12, 0.02],
         12,
         0.55
       );
       drawMesh(
         gemMesh,
-        mat4Model(foodPos.x, 0.68 + bob, foodPos.z, 0.68, 0.68, 0.68, rot),
-        [0.99, 0.5, 0.12],
-        [0.28, 0.1, 0.02],
+        mat4Model(foodPos.x, foodGroundY + 0.68 + bob, foodPos.z, 0.68, 0.68, 0.68, rot),
+        [0.98, 0.35, 0.14],
+        [0.28, 0.08, 0.02],
         72,
         1.0
       );
 
-      // Yılan Segmentleri (Renk Geçişli 3B Bloklar + Gölge + Gözler)
+      // Yılan Segmentleri (Kumun Üzerinden Süzülen Renk Geçişli 3B Bloklar + Gölge + Gözler)
       const len = snake.length;
       for (let i = len - 1; i >= 0; i -= 1) {
         const seg = snake[i];
         const pos = gridToWorld(seg.x, seg.y);
+        const groundY = sandElevation(pos.x, pos.z);
         const isHead = i === 0;
         const t = len > 1 ? i / (len - 1) : 0;
         const taper = isHead ? 1 : Math.max(0.74, 1 - t * 0.2);
         const size = (isHead ? 0.9 : 0.82) * taper;
-        const height = (isHead ? 0.84 : 0.68) * (isHead ? 1 : Math.max(0.78, 1 - t * 0.15));
+        const height = (isHead ? 0.78 : 0.62) * (isHead ? 1 : Math.max(0.78, 1 - t * 0.15));
 
-        const r = isHead ? 0.24 : 0.06 + t * 0.04;
-        const g = isHead ? 0.92 : 0.76 - t * 0.22;
-        const b = isHead ? 0.64 : 0.52 + t * 0.34;
+        const r = isHead ? 0.14 : 0.08 + t * 0.12;
+        const g = isHead ? 0.76 : 0.58 - t * 0.18;
+        const b = isHead ? 0.46 : 0.32 + t * 0.08;
 
-        // Yumuşak zemin gölgesi
         drawMesh(
           cubeMesh,
-          mat4Model(pos.x + 0.06, 0.012, pos.z + 0.06, size * 0.96, 0.01, size * 0.96, 0),
-          [0.01, 0.02, 0.03],
+          mat4Model(pos.x + 0.06, groundY + 0.015, pos.z + 0.06, size * 0.98, 0.01, size * 0.98, 0),
+          [0.22, 0.14, 0.06],
           [0, 0, 0],
           4,
           0.42
@@ -746,10 +848,10 @@
 
         drawMesh(
           cubeMesh,
-          mat4Model(pos.x, height / 2, pos.z, size, height, size, 0),
+          mat4Model(pos.x, groundY + height / 2 - 0.06, pos.z, size, height, size, 0),
           [r, g, b],
-          isHead ? [0.04, 0.16, 0.1] : [0.01, 0.05, 0.04],
-          56,
+          isHead ? [0.03, 0.12, 0.07] : [0.01, 0.04, 0.02],
+          52,
           1.0
         );
 
@@ -761,8 +863,8 @@
           const e2x = pos.x + direction.x * forward + direction.y * side;
           const e2z = pos.z + direction.y * forward - direction.x * side;
 
-          drawMesh(cubeMesh, mat4Model(e1x, height + 0.06, e1z, 0.18, 0.16, 0.18, 0), [0.04, 0.12, 0.08], [0, 0, 0], 16, 1.0);
-          drawMesh(cubeMesh, mat4Model(e2x, height + 0.06, e2z, 0.18, 0.16, 0.18, 0), [0.04, 0.12, 0.08], [0, 0, 0], 16, 1.0);
+          drawMesh(cubeMesh, mat4Model(e1x, groundY + height, e1z, 0.18, 0.16, 0.18, 0), [0.04, 0.1, 0.06], [0, 0, 0], 16, 1.0);
+          drawMesh(cubeMesh, mat4Model(e2x, groundY + height, e2z, 0.18, 0.16, 0.18, 0), [0.04, 0.1, 0.06], [0, 0, 0], 16, 1.0);
         }
       }
 
@@ -791,13 +893,14 @@
       render: render,
       spawnEatSparks: spawnEatSparks,
       spawnSandStepParticles: spawnSandStepParticles,
+      stampSandTrail: stampSandTrail,
+      clearSandTrail: clearSandTrail,
       triggerShake: triggerShake
     };
   })();
 
   let snake = [];
   let dynamicWalls = [];
-  let sandTracks = [];
   let currentWallIntervalMs = WALL_INTERVAL_NORMAL_MS;
   let direction = { x: 1, y: 0 };
   let directionQueue = [];
@@ -839,7 +942,6 @@
       { x: 18, y: 20 }
     ];
     dynamicWalls = [];
-    sandTracks = [];
     currentWallIntervalMs = WALL_INTERVAL_NORMAL_MS;
     direction = { x: 1, y: 0 };
     directionQueue = [];
@@ -850,14 +952,15 @@
     updateScoreUI();
     placeFood();
     hideHalay();
+    if (renderer3D) {
+      renderer3D.clearSandTrail();
+      renderer3D.stampSandTrail(18, 20, 20, 20);
+    }
   }
 
   function pruneExpiredState(now) {
     dynamicWalls = dynamicWalls.filter(function (w) {
       return now - w.createdAt < WALL_LIFETIME_MS;
-    });
-    sandTracks = sandTracks.filter(function (t) {
-      return now - t.createdAt < SAND_TRACK_LIFETIME_MS;
     });
   }
 
@@ -1128,6 +1231,7 @@
     snake.unshift(nextHead);
 
     if (renderer3D) {
+      renderer3D.stampSandTrail(head.x, head.y, nextHead.x, nextHead.y);
       renderer3D.spawnSandStepParticles(nextHead.x, nextHead.y);
     }
 
@@ -1155,8 +1259,7 @@
       placeFood();
       triggerHalay();
     } else {
-      const tail = snake.pop();
-      sandTracks.push({ x: tail.x, z: tail.y, createdAt: now });
+      snake.pop();
     }
   }
 
